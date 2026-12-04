@@ -1,0 +1,214 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    name: Calidad y pruebas (${{ matrix.os }} / Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [22, 24]
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint y formato
+        run: npm run lint
+
+      - name: Chequeo de tipos
+        run: npm run typecheck
+
+      - name: Pruebas unitarias y de componentes
+        run: npm test
+
+      - name: Compilar proyecto
+        run: npm run build
+
+  quality-debian:
+    name: Calidad y pruebas (Debian Bookworm / Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    if: runner.os == 'Linux'
+    container:
+      image: node:${{ matrix.node-version }}-bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Caché de npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: debian-node-${{ matrix.node-version }}-npm-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            debian-node-${{ matrix.node-version }}-npm-
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint y formato
+        run: npm run lint
+
+      - name: Chequeo de tipos
+        run: npm run typecheck
+
+      - name: Pruebas unitarias y de componentes
+        run: npm test
+
+      - name: Compilar proyecto
+        run: npm run build
+
+  e2e:
+    name: Playwright E2E (${{ matrix.os }})
+    needs: [quality-and-tests, quality-debian]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar aplicación
+        run: npm run build
+
+      - name: Instalar navegadores de Playwright (Linux Ubuntu)
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps
+
+      - name: Instalar navegadores de Playwright (Windows / macOS)
+        if: runner.os != 'Linux'
+        run: npx playwright install
+
+      - name: Ejecutar pruebas E2E
+        run: npm run test:e2e
+
+      - name: Subir reporte Playwright en caso de fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.os }}
+          path: playwright-report
+          retention-days: 7
+
+  e2e-debian:
+    name: Playwright E2E (Debian Bookworm)
+    needs: [quality-and-tests, quality-debian]
+    runs-on: ubuntu-latest
+    if: runner.os == 'Linux'
+    container:
+      image: node:24-bookworm
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Caché de npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: debian-e2e-npm-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            debian-e2e-npm-
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar aplicación
+        run: npm run build
+
+      - name: Instalar navegadores de Playwright (Debian)
+        run: npx playwright install --with-deps
+
+      - name: Ejecutar pruebas E2E
+        run: npm run test:e2e
+
+      - name: Subir reporte Playwright en caso de fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-debian
+          path: playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker build, test y E2E (Linux)
+    needs: [quality-and-tests, quality-debian]
+    runs-on: ubuntu-latest
+    if: runner.os == 'Linux'
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias para Playwright
+        run: npm ci
+
+      - name: Correr lint, typecheck y pruebas dentro de Docker
+        run: |
+          docker build -f Dockerfile.test -t tria-test .
+          docker run --rm tria-test
+
+      - name: Construir imagen de producción
+        run: docker build -t tria-frontend .
+
+      - name: Levantar contenedor de producción
+        run: |
+          docker run -d --name tria-app -p 8080:80 tria-frontend
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8080 >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Instalar navegadores de Playwright
+        run: npx playwright install --with-deps
+
+      - name: Ejecutar Playwright contra la imagen Docker
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:8080
+        run: npm run test:e2e
+
+      - name: Limpiar contenedor
+        if: always()
+        run: docker rm -f tria-app || true
