@@ -3,11 +3,12 @@ import {
   Camera,
   Pause,
   Play,
+  RefreshCw,
   Square,
   VideoOff,
   Volume2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface VideoPlayerProps {
   streamUrl?: string | null;
@@ -34,12 +35,21 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(true);
   const [progress, setProgress] = useState(68);
+  const [streamError, setStreamError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   const isMockStream = Boolean(streamUrl?.startsWith('mock://'));
   const hasRealStream = Boolean(streamUrl && !isMockStream);
+  const isVideoFileStream = Boolean(
+    streamUrl && /\.(mp4|webm|m3u8)(\?|$)/i.test(streamUrl)
+  );
   const hasAlertControls = Boolean(
     onPlayAlertSound || onStopAlertSound || onSimulateError
   );
+
+  useEffect(() => {
+    setStreamError(false);
+  }, [streamUrl, isPlaying, retryCount]);
 
   return (
     <div
@@ -62,7 +72,7 @@ export function VideoPlayer({
 
           <div className="hidden sm:inline-flex items-center gap-2 rounded-full bg-black/65 backdrop-blur-md border border-white/10 px-3 py-1 text-[11px] font-medium text-sky-200/90">
             <Camera className="w-3.5 h-3.5 text-tria-logo-blue" />
-            <span>CAM-01 · 30 FPS · HD</span>
+            <span>CAM-01 · 30 FPS</span>
           </div>
         </div>
 
@@ -135,20 +145,48 @@ export function VideoPlayer({
           </div>
         )}
 
-        {hasRealStream && (
-          /* TODO: Conectar reproductor real según protocolo del backend FastAPI:
-             - MJPEG: <img src={streamUrl} alt="Stream de línea" className="w-full h-full object-contain" />
-             - HLS: usar <video ref={videoRef} /> con hls.js
-             - WebRTC: asignar MediaStream al <video> vía RTCPeerConnection
-          */
-          <video
-            src={streamUrl ?? undefined}
-            autoPlay={isPlaying}
-            muted
-            playsInline
-            className="w-full h-full object-contain"
-          />
-        )}
+        {hasRealStream &&
+          (streamError ? (
+            <div className="flex flex-col items-center justify-center gap-3 text-white/75 px-4 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
+                <VideoOff className="w-8 h-8 text-tria-rec/80" />
+              </div>
+              <p className="text-base sm:text-lg font-semibold text-white">
+                No se pudo conectar al stream de la cámara
+              </p>
+              <p className="text-xs text-white/50 max-w-sm break-all">{streamUrl}</p>
+              <button
+                type="button"
+                onClick={() => setRetryCount((prev) => prev + 1)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-tria-action hover:bg-tria-action-hover px-3.5 py-2 text-xs font-semibold text-white transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Reintentar conexión
+              </button>
+            </div>
+          ) : !isPlaying ? (
+            <div className="flex flex-col items-center justify-center gap-2 text-white/70 px-4 text-center">
+              <Pause className="w-8 h-8 text-white/50" />
+              <p className="text-sm font-semibold text-white/80">Transmisión pausada</p>
+            </div>
+          ) : isVideoFileStream ? (
+            <video
+              src={streamUrl ?? undefined}
+              autoPlay
+              muted
+              playsInline
+              onError={() => setStreamError(true)}
+              className="w-full h-full object-contain"
+            />
+          ) : (
+            <img
+              key={`${streamUrl}-${retryCount}`}
+              src={streamUrl ?? undefined}
+              alt="Stream en vivo de la cámara ESP32-S3"
+              onError={() => setStreamError(true)}
+              className="w-full h-full object-contain"
+            />
+          ))}
       </div>
 
       {/* Barra de controles */}

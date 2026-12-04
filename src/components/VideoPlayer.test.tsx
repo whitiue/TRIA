@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { VideoPlayer } from './VideoPlayer';
@@ -27,5 +27,28 @@ describe('VideoPlayer', () => {
     expect(onPlayAlertSound).toHaveBeenCalledTimes(1);
     expect(onStopAlertSound).toHaveBeenCalledTimes(1);
     expect(onSimulateError).toHaveBeenCalledTimes(1);
+  });
+
+  it('renderiza stream MJPEG real y permite reintentar si falla', async () => {
+    const user = userEvent.setup();
+
+    render(<VideoPlayer streamUrl="http://192.168.4.1:81/stream" />);
+
+    const img = screen.getByRole('img', {
+      name: /stream en vivo de la cámara esp32-s3/i,
+    });
+    expect(img).toHaveAttribute('src', 'http://192.168.4.1:81/stream');
+
+    fireEvent.error(img);
+    expect(
+      screen.getByText(/no se pudo conectar al stream de la cámara/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /reintentar conexión/i }));
+    expect(
+      screen.getByRole('img', {
+        name: /stream en vivo de la cámara esp32-s3/i,
+      })
+    ).toBeInTheDocument();
   });
 });

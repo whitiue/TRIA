@@ -1,4 +1,5 @@
 import { addDays, endOfDay, format, setHours, setMinutes, startOfDay } from 'date-fns';
+import { env } from '../config/env';
 import { calculateStops, computeMetrics, parseTimeToMinutes } from '../lib/metrics';
 import {
   formatOperationTime,
@@ -86,7 +87,9 @@ export const mockLinesService: LinesService = {
 
 export const mockStreamService: StreamService = {
   async getStreamUrl(lineId: string): Promise<string | null> {
-    if (lineId === '1') return 'mock://linea-botellas';
+    if (lineId === '1') {
+      return env.cameraStreamUrl || 'mock://linea-botellas';
+    }
     if (lineId === '3') return 'mock://linea-refrescos';
     return null;
   },

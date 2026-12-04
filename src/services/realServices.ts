@@ -1,3 +1,4 @@
+import { env } from '../config/env';
 import type {
   AlertsService,
   AuthService,
@@ -32,10 +33,26 @@ export const realLinesService: LinesService = {
   },
 };
 
-// TODO: Obtener endpoint de video MJPEG / HLS / WebRTC desde FastAPI
+// Obtener endpoint de video MJPEG desde la URL directa o el backend FastAPI
 export const realStreamService: StreamService = {
-  async getStreamUrl() {
-    return notImplemented('StreamService.getStreamUrl');
+  async getStreamUrl(lineId: string) {
+    if (lineId === '1' && env.cameraStreamUrl) {
+      return env.cameraStreamUrl;
+    }
+
+    const response = await fetch(
+      `${env.apiBaseUrl}/lines/${encodeURIComponent(lineId)}/stream-url`
+    );
+    if (!response.ok) {
+      throw new Error(`Error al obtener stream (${response.status})`);
+    }
+
+    const data = (await response.json()) as { streamUrl?: string | null };
+    if (!data.streamUrl) return null;
+
+    return data.streamUrl.startsWith('/')
+      ? `${env.apiBaseUrl}${data.streamUrl}`
+      : data.streamUrl;
   },
 };
 
