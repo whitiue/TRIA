@@ -36,13 +36,13 @@ export function AlertDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="alert-modal-title"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-tria-panel border border-white/15 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+      <div className="w-full max-w-lg rounded-2xl bg-tria-panel border border-white/20 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-950/30 border-b border-white/10">
           <h2 id="alert-modal-title" className="text-lg font-bold text-white">
             Detalle de alerta
           </h2>
@@ -57,7 +57,7 @@ export function AlertDetailModal({
         </div>
 
         <div className="p-6 space-y-5">
-          <div className="w-full aspect-video rounded-xl bg-slate-950/80 border border-white/15 flex flex-col items-center justify-center gap-2 text-white/60 overflow-hidden">
+          <div className="relative w-full aspect-video rounded-xl bg-slate-950/90 border border-white/15 flex flex-col items-center justify-center gap-2 text-white/60 overflow-hidden">
             {alert.snapshotUrl ? (
               <img
                 src={alert.snapshotUrl}
@@ -66,6 +66,10 @@ export function AlertDetailModal({
               />
             ) : (
               <>
+                <span className="absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-white/25" />
+                <span className="absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-white/25" />
+                <span className="absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-white/25" />
+                <span className="absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-white/25" />
                 <ImageIcon className="w-10 h-10 text-white/35" />
                 <span className="text-sm font-medium">Captura de la botella</span>
               </>
@@ -73,40 +77,40 @@ export function AlertDetailModal({
           </div>
 
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Tipo de defecto</dt>
               <dd className="font-semibold text-white mt-0.5">{alert.type}</dd>
             </div>
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Línea</dt>
               <dd className="font-semibold text-white mt-0.5">{lineName}</dd>
             </div>
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Hora de detección</dt>
               <dd className="font-semibold text-white mt-0.5 tabular-nums">
                 {formatIsoTime(alert.detectedAt)}
               </dd>
             </div>
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Hora de alerta</dt>
               <dd className="font-semibold text-white mt-0.5 tabular-nums">
                 {formatIsoTime(alert.alertedAt)}
               </dd>
             </div>
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Latencia de alerta</dt>
-              <dd className="font-semibold text-white mt-0.5 tabular-nums">
+              <dd className="font-semibold text-sky-300 mt-0.5 tabular-nums">
                 {formatDiffSeconds(alert.detectedAt, alert.alertedAt)}
               </dd>
             </div>
-            <div className="rounded-xl bg-white/5 px-4 py-3">
+            <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
               <dt className="text-white/60 text-xs">Estado</dt>
               <dd className="mt-0.5">
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                     isAttended
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-tria-alert/20 text-tria-alert'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+                      : 'bg-tria-alert/20 text-tria-alert border border-tria-alert/30'
                   }`}
                 >
                   {isAttended ? 'Atendida' : 'Nueva'}
@@ -116,13 +120,13 @@ export function AlertDetailModal({
 
             {isAttended && alert.attendedAt && (
               <>
-                <div className="rounded-xl bg-white/5 px-4 py-3">
+                <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
                   <dt className="text-white/60 text-xs">Hora de atención</dt>
                   <dd className="font-semibold text-white mt-0.5 tabular-nums">
                     {formatIsoTime(alert.attendedAt)}
                   </dd>
                 </div>
-                <div className="rounded-xl bg-white/5 px-4 py-3">
+                <div className="rounded-xl bg-slate-950/35 border border-white/10 px-4 py-3">
                   <dt className="text-white/60 text-xs">Tiempo de reacción</dt>
                   <dd className="font-semibold text-emerald-300 mt-0.5 tabular-nums">
                     {formatDiffSeconds(alert.alertedAt, alert.attendedAt)}
@@ -147,7 +151,7 @@ export function AlertDetailModal({
               className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                 isAttended
                   ? 'bg-emerald-600/30 text-emerald-200 cursor-not-allowed'
-                  : 'bg-tria-action hover:bg-tria-action-hover text-white'
+                  : 'bg-tria-arrow-bg hover:bg-tria-arrow-bg-hover text-tria-panel font-bold shadow'
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />

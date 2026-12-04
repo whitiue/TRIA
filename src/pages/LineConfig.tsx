@@ -127,10 +127,10 @@ export function LineConfigPage() {
   };
 
   return (
-    <div className="min-h-screen bg-tria-bg flex flex-col">
+    <div className="min-h-screen flex flex-col">
       <Header />
 
-      <div className="w-full bg-tria-bg border-b border-white/10 px-4 sm:px-8 py-4">
+      <div className="w-full bg-black/15 backdrop-blur-sm border-b border-white/10 px-4 sm:px-8 py-4">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link

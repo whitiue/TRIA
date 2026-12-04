@@ -18,7 +18,7 @@ const SIZE_MAP = {
 export function RobotIcon({ size = 'md', className = '' }: RobotIconProps) {
   return (
     <div
-      className={`inline-flex items-center justify-center rounded-full bg-white/95 shadow-sm ${SIZE_MAP[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-full bg-white ring-2 ring-tria-logo-blue/45 shadow-md shadow-black/25 ${SIZE_MAP[size]} ${className}`}
     >
       <img
         src={robotLogoImg}

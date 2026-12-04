@@ -1,5 +1,17 @@
 import { format } from 'date-fns';
-import { ArrowLeft, Download, Settings } from 'lucide-react';
+import {
+  Activity,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Gauge,
+  OctagonAlert,
+  Settings,
+  Timer,
+  Trash2,
+  UserCheck,
+  Zap,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -147,16 +159,16 @@ export function Indicators() {
       : null;
 
   return (
-    <div className="min-h-screen bg-tria-bg flex flex-col">
+    <div className="min-h-screen flex flex-col">
       <Header />
 
-      <div className="w-full bg-tria-bg border-b border-white/10 px-4 sm:px-8 py-4">
+      <div className="w-full bg-black/15 backdrop-blur-sm border-b border-white/10 px-4 sm:px-8 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to={`/lineas/${id}`}
               aria-label="Volver a la línea"
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors shrink-0"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white transition-colors shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
@@ -168,7 +180,7 @@ export function Indicators() {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to={configPath}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2 text-sm font-semibold text-white transition-colors"
             >
               <Settings className="w-4 h-4" />
               Configuración
@@ -177,7 +189,7 @@ export function Indicators() {
               type="button"
               onClick={handleExportCsv}
               disabled={!metrics}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-tria-action hover:bg-tria-action-hover disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-tria-action hover:bg-tria-action-hover disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white shadow transition-colors"
             >
               <Download className="w-4 h-4" />
               Exportar CSV
@@ -189,17 +201,17 @@ export function Indicators() {
       <main className="flex-1 px-4 sm:px-8 py-6">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Selector de rango */}
-          <Panel className="p-4 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
+          <Panel className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950/45 border border-white/10 p-1 gap-1">
               {PRESET_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setPreset(opt.value)}
-                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                  className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
                     preset === opt.value
                       ? 'bg-tria-action text-white shadow'
-                      : 'bg-white/10 text-white/75 hover:bg-white/20'
+                      : 'text-white/75 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -215,7 +227,7 @@ export function Indicators() {
                     type="datetime-local"
                     value={customStart}
                     onChange={(e) => setCustomStart(e.target.value)}
-                    className="rounded-lg bg-white/10 border border-white/20 px-2.5 py-1.5 text-white"
+                    className="rounded-lg bg-slate-950/50 border border-white/20 px-2.5 py-1.5 text-white"
                   />
                 </label>
                 <label className="flex items-center gap-2 text-white/80">
@@ -224,7 +236,7 @@ export function Indicators() {
                     type="datetime-local"
                     value={customEnd}
                     onChange={(e) => setCustomEnd(e.target.value)}
-                    className="rounded-lg bg-white/10 border border-white/20 px-2.5 py-1.5 text-white"
+                    className="rounded-lg bg-slate-950/50 border border-white/20 px-2.5 py-1.5 text-white"
                   />
                 </label>
               </div>
@@ -233,7 +245,7 @@ export function Indicators() {
 
           {loading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 7 }).map((_, i) => (
+              {Array.from({ length: 8 }).map((_, i) => (
                 <div
                   key={i}
                   className="h-32 rounded-2xl bg-tria-panel/60 animate-pulse border border-white/10"
@@ -271,6 +283,7 @@ export function Indicators() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <KpiCard
                   title="Capacidad"
+                  icon={<Gauge className="w-4 h-4" />}
                   value={
                     metrics.capacity.bottlesPerMin !== null
                       ? `${formatNumber(metrics.capacity.bottlesPerMin, 1)} bot/min`
@@ -285,12 +298,14 @@ export function Indicators() {
 
                 <KpiCard
                   title="Calidad"
+                  icon={<CheckCircle2 className="w-4 h-4" />}
                   value={formatNumber(metrics.qualityPercent, 2, '%')}
                   subtitle={`${metrics.goodBottles} correctas de ${metrics.totalBottles} totales`}
                 />
 
                 <KpiCard
                   title="Desperdicio"
+                  icon={<Trash2 className="w-4 h-4" />}
                   value={`${metrics.waste.defectiveCount} bot (${formatNumber(metrics.waste.defectivePercent, 2, '%')})`}
                   subtitle={
                     metrics.waste.costMxn !== null
@@ -305,6 +320,7 @@ export function Indicators() {
 
                 <KpiCard
                   title="OEE"
+                  icon={<Activity className="w-4 h-4" />}
                   value={formatNumber(metrics.oee.overallPercent, 1, '%')}
                   missingLabel={
                     missingNominalOrShifts ? missingLabelNominalOrShifts : null
@@ -320,18 +336,21 @@ export function Indicators() {
 
                 <KpiCard
                   title="Ritmo de la línea"
+                  icon={<Timer className="w-4 h-4" />}
                   value={formatNumber(metrics.times.avgPaceSeconds, 2, ' s')}
                   subtitle={`Máximo entre botellas: ${formatNumber(metrics.times.maxPaceSeconds, 1, ' s')}`}
                 />
 
                 <KpiCard
                   title="Latencia de alerta"
+                  icon={<Zap className="w-4 h-4" />}
                   value={formatNumber(metrics.times.avgAlertLatencySeconds, 2, ' s')}
                   subtitle={`Máximo: ${formatNumber(metrics.times.maxAlertLatencySeconds, 1, ' s')}`}
                 />
 
                 <KpiCard
                   title="Tiempo de reacción"
+                  icon={<UserCheck className="w-4 h-4" />}
                   value={formatNumber(
                     metrics.times.avgOperatorReactionSeconds,
                     1,
@@ -342,6 +361,7 @@ export function Indicators() {
 
                 <KpiCard
                   title="Paros en el rango"
+                  icon={<OctagonAlert className="w-4 h-4" />}
                   value={String(metrics.stops.count)}
                   subtitle={`Total detenido: ${formatDuration(metrics.stops.totalSeconds)} · Más largo: ${formatDuration(metrics.stops.longestSeconds)}`}
                   missingLabel={
@@ -357,7 +377,7 @@ export function Indicators() {
 
               {/* Gráficas */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <Panel className="p-5">
+                <Panel className="p-5 sm:p-6">
                   <h2 className="text-base font-bold text-white mb-4">
                     Botellas producidas por intervalo
                   </h2>
@@ -366,7 +386,7 @@ export function Indicators() {
                       <BarChart data={metrics.charts.productionByInterval}>
                         <CartesianGrid
                           strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.12)"
+                          stroke="rgba(255,255,255,0.1)"
                         />
                         <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
                         <YAxis stroke="#CBD5E1" fontSize={12} />
@@ -397,7 +417,7 @@ export function Indicators() {
                   </div>
                 </Panel>
 
-                <Panel className="p-5">
+                <Panel className="p-5 sm:p-6">
                   <h2 className="text-base font-bold text-white mb-4">
                     Calidad en el tiempo (%)
                   </h2>
@@ -406,7 +426,7 @@ export function Indicators() {
                       <LineChart data={metrics.charts.qualityOverTime}>
                         <CartesianGrid
                           strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.12)"
+                          stroke="rgba(255,255,255,0.1)"
                         />
                         <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
                         <YAxis domain={[85, 100]} stroke="#CBD5E1" fontSize={12} />
@@ -435,7 +455,7 @@ export function Indicators() {
                   </div>
                 </Panel>
 
-                <Panel className="p-5 lg:col-span-2">
+                <Panel className="p-5 sm:p-6 lg:col-span-2">
                   <h2 className="text-base font-bold text-white mb-4">
                     Defectos por tipo
                   </h2>
@@ -444,7 +464,7 @@ export function Indicators() {
                       <BarChart data={metrics.charts.defectsByType}>
                         <CartesianGrid
                           strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.12)"
+                          stroke="rgba(255,255,255,0.1)"
                         />
                         <XAxis dataKey="type" stroke="#CBD5E1" fontSize={12} />
                         <YAxis stroke="#CBD5E1" fontSize={12} />
@@ -485,7 +505,7 @@ export function Indicators() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead>
-                        <tr className="border-b border-white/15 text-white/70 text-xs uppercase">
+                        <tr className="border-b border-white/15 text-sky-200/75 text-xs uppercase">
                           <th className="py-2.5 pr-4">Inicio</th>
                           <th className="py-2.5 pr-4">Fin</th>
                           <th className="py-2.5">Duración</th>
@@ -495,7 +515,9 @@ export function Indicators() {
                         {metrics.stops.items.map((stop) => (
                           <tr
                             key={stop.id}
-                            className={stop.ongoing ? 'bg-tria-rec/15' : undefined}
+                            className={`transition-colors ${
+                              stop.ongoing ? 'bg-tria-rec/15' : 'hover:bg-white/5'
+                            }`}
                           >
                             <td className="py-3 pr-4 tabular-nums font-medium">
                               {formatTimeOnly(stop.startedAt)}

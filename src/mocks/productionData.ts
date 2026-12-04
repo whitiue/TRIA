@@ -133,8 +133,6 @@ export function getMockProductionDataset(): GeneratedDataset {
     if (isDefective && defectType) {
       const latencySec = 1 + Math.floor(rng() * 4); // 1–4 s
       const alertedMs = cursorMs + latencySec * 1000;
-      const isPreAttended = alertCounter <= 8;
-      const reactionSec = 10 + Math.floor(rng() * 111); // 10–120 s
 
       alerts.push({
         id: `alt-${alertCounter++}`,
@@ -143,12 +141,9 @@ export function getMockProductionDataset(): GeneratedDataset {
         bottleId,
         detectedAt: timestamp,
         alertedAt: new Date(alertedMs).toISOString(),
-        attendedAt: isPreAttended
-          ? new Date(alertedMs + reactionSec * 1000).toISOString()
-          : undefined,
         operationTime: formatOperationTime(elapsedSec),
         timestamp: format(new Date(alertedMs), 'HH:mm:ss'),
-        status: isPreAttended ? 'atendida' : 'nueva',
+        status: 'nueva',
       });
     }
 
@@ -157,11 +152,23 @@ export function getMockProductionDataset(): GeneratedDataset {
     cursorMs += stepMs;
   }
 
-  // Ordenar alertas de la más reciente a la más antigua
+  // Ordenar de más reciente a más antigua y conservar solo 20 alertas para pruebas
   alerts.sort(
     (a, b) => new Date(b.alertedAt).getTime() - new Date(a.alertedAt).getTime()
   );
 
-  cachedDataset = { referenceNow, records, alerts };
+  const limitedAlerts = alerts.slice(0, 20).map((alert, idx) => {
+    if (idx < 16) return alert;
+    const reactionSec = 15 + idx * 10;
+    return {
+      ...alert,
+      status: 'atendida' as const,
+      attendedAt: new Date(
+        new Date(alert.alertedAt).getTime() + reactionSec * 1000
+      ).toISOString(),
+    };
+  });
+
+  cachedDataset = { referenceNow, records, alerts: limitedAlerts };
   return cachedDataset;
 }

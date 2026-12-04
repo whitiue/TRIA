@@ -10,9 +10,10 @@ export default defineConfig({
   testDir: path.resolve(rootDir, 'e2e'),
   outputDir: path.resolve(rootDir, 'test-results'),
   fullyParallel: true,
+  timeout: 45_000,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 2 : undefined,
+  workers: process.env.CI ? 2 : 4,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL,

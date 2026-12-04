@@ -6,8 +6,25 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #4a2f7c;
+    background:
+      radial-gradient(circle at 18% 12%, rgba(10, 116, 255, 0.16), transparent 42%),
+      radial-gradient(circle at 82% 88%, rgba(92, 179, 46, 0.1), transparent 45%),
+      linear-gradient(155deg, #3c236b 0%, #4a2f7c 48%, #2e1b57 100%);
+    background-attachment: fixed;
     color: #ffffff;
+  }
+
+  /* Evitar que el autocompletado del navegador pinte un cuadro blanco/azul sobre inputs oscuros */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-text-fill-color: #ffffff !important;
+    caret-color: #ffffff;
+    -webkit-box-shadow: 0 0 0 1000px #062762 inset !important;
+    box-shadow: 0 0 0 1000px #062762 inset !important;
+    border-radius: 0.75rem;
+    transition: background-color 9999s ease-in-out 0s;
   }
 }
 
@@ -33,6 +50,7 @@ input[type='range'].tria-slider::-webkit-slider-thumb {
   background: #ef4444;
   border: 2px solid #ffffff;
   margin-top: -4px;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
 }
 
 input[type='range'].tria-slider::-moz-range-thumb {
@@ -41,4 +59,5 @@ input[type='range'].tria-slider::-moz-range-thumb {
   border-radius: 9999px;
   background: #ef4444;
   border: 2px solid #ffffff;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
 }

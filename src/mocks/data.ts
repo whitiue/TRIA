@@ -19,6 +19,12 @@ export const MOCK_LINES: ProductionLine[] = [
     product: 'Ruedas',
     status: 'inactiva',
   },
+  {
+    id: '3',
+    name: 'Empresa de creación de refrescos',
+    product: 'Refrescos',
+    status: 'activa',
+  },
 ];
 
 export const MOCK_DEFECT_TYPES: readonly string[] = [

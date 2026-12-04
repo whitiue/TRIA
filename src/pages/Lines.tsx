@@ -1,3 +1,4 @@
+import { Layers } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Header } from '../components/Header';
@@ -27,17 +28,33 @@ export function Lines() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-tria-bg flex flex-col">
+    <div className="min-h-screen flex flex-col">
       <Header />
 
       <main className="flex-1 px-4 sm:px-8 py-10">
         <Panel className="max-w-3xl mx-auto px-6 py-8 sm:px-10 sm:py-10">
-          <h1 className="text-2xl sm:text-3xl font-bold text-white text-center mb-8">
-            Mis líneas de producción
-          </h1>
+          <div className="text-center mb-8 space-y-2">
+            <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-tria-action/20 border border-tria-action/35 text-sky-300 mb-1">
+              <Layers className="w-5 h-5" />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Mis líneas de producción
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/70">
+              Selecciona una línea para monitorear la cámara, alertas en vivo e
+              indicadores.
+            </p>
+          </div>
 
           {loading ? (
-            <p className="text-center text-white/70 py-8">Cargando líneas...</p>
+            <div className="space-y-4">
+              {[1, 2].map((item) => (
+                <div
+                  key={item}
+                  className="h-20 rounded-2xl bg-white/10 animate-pulse"
+                />
+              ))}
+            </div>
           ) : lines.length === 0 ? (
             <p className="text-center text-white/75 py-10 text-base sm:text-lg">
               Aún no tienes líneas de producción

@@ -32,10 +32,21 @@ export default {
           '0%, 100%': { boxShadow: '0 0 0 0 rgba(239, 68, 68, 0)' },
           '35%': { boxShadow: '0 0 0 4px rgba(239, 68, 68, 0.85)' },
         },
+        'conveyor-move': {
+          '0%': { transform: 'translateX(-16px)' },
+          '50%': { transform: 'translateX(16px)' },
+          '100%': { transform: 'translateX(-16px)' },
+        },
+        'scan-line': {
+          '0%, 100%': { transform: 'translateY(-36px)', opacity: '0.35' },
+          '50%': { transform: 'translateY(36px)', opacity: '0.85' },
+        },
       },
       animation: {
         'alert-in': 'alert-in 0.35s ease-out',
         'border-flash': 'border-flash 1.1s ease-out',
+        'conveyor-move': 'conveyor-move 4s ease-in-out infinite',
+        'scan-line': 'scan-line 2.6s ease-in-out infinite',
       },
     },
   },

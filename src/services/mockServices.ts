@@ -56,7 +56,9 @@ function readConfigFromStorage(lineId: string): LineConfig | null {
   } catch {
     // Ignorar errores de almacenamiento en entornos restringidos
   }
-  return lineId === '1' ? { ...DEFAULT_LINE_1_CONFIG } : null;
+  if (lineId === '1') return { ...DEFAULT_LINE_1_CONFIG };
+  if (lineId === '3') return { ...DEFAULT_LINE_1_CONFIG, lineId: '3' };
+  return null;
 }
 
 export const mockAuthService: AuthService = {
@@ -84,7 +86,9 @@ export const mockLinesService: LinesService = {
 
 export const mockStreamService: StreamService = {
   async getStreamUrl(lineId: string): Promise<string | null> {
-    return lineId === '1' ? 'mock://linea-botellas' : null;
+    if (lineId === '1') return 'mock://linea-botellas';
+    if (lineId === '3') return 'mock://linea-refrescos';
+    return null;
   },
 };
 
