@@ -117,7 +117,7 @@ jobs:
 
       - name: Subir reporte Playwright en caso de fallo
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.os }}
           path: playwright-report
@@ -157,7 +157,7 @@ jobs:
 
       - name: Subir reporte Playwright en caso de fallo
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-debian
           path: playwright-report
