@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Caché de npm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: debian-node-${{ matrix.node-version }}-npm-${{ hashFiles('package-lock.json') }}
@@ -136,7 +136,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Caché de npm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: debian-e2e-npm-${{ hashFiles('package-lock.json') }}
