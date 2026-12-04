@@ -36,6 +36,27 @@ static const char* active_profile = "ninguno";
 static String active_mode = "init";
 static String active_ip = "0.0.0.0";
 
+// Pines de LEDs en DFRobot ESP32-S3 AI Camera (DFR1154)
+static constexpr int ONBOARD_LED_PIN = 3;
+static constexpr int IR_LED_PIN = 47;
+static bool leds_enabled = true;
+
+static void set_leds(bool on) {
+  leds_enabled = on;
+  gpio_reset_pin(static_cast<gpio_num_t>(ONBOARD_LED_PIN));
+  pinMode(ONBOARD_LED_PIN, OUTPUT);
+  digitalWrite(ONBOARD_LED_PIN, on ? HIGH : LOW);
+
+  if (strstr(active_profile, "DFR1154") != nullptr) {
+    gpio_reset_pin(static_cast<gpio_num_t>(IR_LED_PIN));
+    pinMode(IR_LED_PIN, OUTPUT);
+    digitalWrite(IR_LED_PIN, on ? HIGH : LOW);
+  }
+  Serial.printf("[LED] GPIO %d = %s | GPIO %d (IR) = %s\n",
+                ONBOARD_LED_PIN, on ? "HIGH" : "LOW",
+                IR_LED_PIN, on ? "HIGH" : "LOW");
+}
+
 static void send_cors_headers(httpd_req_t* req) {
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -51,11 +72,14 @@ static esp_err_t index_handler(httpd_req_t* req) {
                 "<title>TRIA - ESP32-S3-CAM</title>"
                 "<style>body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;text-align:center;padding:24px}"
                 "img{max-width:100%;border-radius:12px;border:2px solid #38bdf8;background:#020617}"
-                "code{background:#1e293b;padding:4px 8px;border-radius:6px}</style></head><body>"
+                "code{background:#1e293b;padding:4px 8px;border-radius:6px}"
+                "button{background:#0284c7;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer;margin:8px}</style></head><body>"
                 "<h2>TRIA · Prueba de cámara ESP32-S3</h2>"
                 "<p>Modo: <b>" + active_mode + "</b> · PSRAM: <b>" +
                 String(psramFound() ? "OK" : "NO DETECTADA") + "</b></p>"
                 "<p>Stream MJPEG: <code id='surl'></code></p>"
+                "<p><button onclick=\"fetch('/led').then(r=>r.json()).then(d=>document.getElementById('lbtn').textContent=d.leds?'LEDs: ON':'LEDs: OFF')\" id='lbtn'>" +
+                String(leds_enabled ? "LEDs: ON" : "LEDs: OFF") + "</button></p>"
                 "<img id='cam' alt='Stream ESP32-S3-CAM'/>"
                 "<script>const u='http://'+location.hostname+':81/stream';"
                 "document.getElementById('surl').textContent=u;"
@@ -63,6 +87,33 @@ static esp_err_t index_handler(httpd_req_t* req) {
                 "</body></html>";
 
   return httpd_resp_send(req, html.c_str(), html.length());
+}
+
+static esp_err_t led_handler(httpd_req_t* req) {
+  send_cors_headers(req);
+  httpd_resp_set_type(req, "application/json");
+
+  char query[32] = {};
+  if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+    char val[8] = {};
+    if (httpd_query_key_value(query, "state", val, sizeof(val)) == ESP_OK) {
+      if (strcmp(val, "on") == 0 || strcmp(val, "1") == 0) {
+        set_leds(true);
+      } else if (strcmp(val, "off") == 0 || strcmp(val, "0") == 0) {
+        set_leds(false);
+      } else {
+        set_leds(!leds_enabled);
+      }
+    } else {
+      set_leds(!leds_enabled);
+    }
+  } else {
+    set_leds(!leds_enabled);
+  }
+
+  char json[48];
+  snprintf(json, sizeof(json), "{\"leds\":%s}", leds_enabled ? "true" : "false");
+  return httpd_resp_send(req, json, strlen(json));
 }
 
 static esp_err_t health_handler(httpd_req_t* req) {
@@ -272,9 +323,11 @@ static void start_http_servers() {
     httpd_uri_t index_uri = {"/", HTTP_GET, index_handler, nullptr};
     httpd_uri_t health_uri = {"/health", HTTP_GET, health_handler, nullptr};
     httpd_uri_t capture_uri = {"/capture", HTTP_GET, capture_handler, nullptr};
+    httpd_uri_t led_uri = {"/led", HTTP_GET, led_handler, nullptr};
     httpd_register_uri_handler(control_httpd, &index_uri);
     httpd_register_uri_handler(control_httpd, &health_uri);
     httpd_register_uri_handler(control_httpd, &capture_uri);
+    httpd_register_uri_handler(control_httpd, &led_uri);
   }
 
   httpd_config_t stream_cfg = HTTPD_DEFAULT_CONFIG();
@@ -305,6 +358,7 @@ void setup() {
   Serial.println("\n[TRIA-CAM] Iniciando ESP32-S3-CAM...");
 
   camera_ready = init_camera();
+  set_leds(true);
   init_wifi();
   start_http_servers();
   print_urls();

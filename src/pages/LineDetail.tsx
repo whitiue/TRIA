@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import alertaSound from '../assets/alerta.mp3';
 import { AlertItem } from '../components/AlertItem';
+import { DatasetCapturePanel } from '../components/DatasetCapturePanel';
 import { Header } from '../components/Header';
 import { Panel } from '../components/Panel';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -185,10 +186,17 @@ export function LineDetail() {
         </div>
       </div>
 
-      <main className="flex-1 px-4 sm:px-8 py-6">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Zona izquierda: VideoPlayer */}
-          <div className="lg:col-span-8">
+      <main className="flex-1 px-4 sm:px-6 py-6">
+        <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Panel izquierdo: Captura de dataset y cámara */}
+          {showTestControls && (
+            <div className="lg:col-span-3">
+              <DatasetCapturePanel />
+            </div>
+          )}
+
+          {/* Zona central/izquierda: VideoPlayer */}
+          <div className={showTestControls ? 'lg:col-span-6' : 'lg:col-span-8'}>
             <VideoPlayer
               streamUrl={streamUrl}
               flashBorder={flashBorder}
@@ -200,7 +208,11 @@ export function LineDetail() {
           </div>
 
           {/* Panel derecho: Alertas pendientes */}
-          <Panel className="lg:col-span-4 p-5 sm:p-6 flex flex-col">
+          <Panel
+            className={`${
+              showTestControls ? 'lg:col-span-3' : 'lg:col-span-4'
+            } p-5 sm:p-6 flex flex-col`}
+          >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="w-5 h-5 text-tria-alert" />

@@ -1,0 +1,80 @@
+camera:
+  stream_url: "http://192.168.4.1:81/stream"
+  health_url: ""
+  timeout_seconds: 5.0
+  reconnect_initial_delay_seconds: 1.0
+  reconnect_max_delay_seconds: 10.0
+  read_timeout_seconds: 8.0
+  jpeg_quality: 80
+
+roi:
+  # Coordenadas normalizadas [x, y, width, height] entre 0.0 y 1.0
+  x: 0.25
+  y: 0.15
+  width: 0.50
+  height: 0.70
+
+presence_detector:
+  # Sensibilidad de diferencia contra el fondo (menor = más sensible, rango 5..80)
+  sensitivity: 25
+  # Área mínima de primer plano dentro de la ROI (fracción 0.0..1.0 de la ROI)
+  min_area_ratio: 0.12
+  # Tiempo mínimo que la botella debe permanecer centrada y estable antes de disparar
+  stability_seconds: 0.45
+  # Tolerancia de movimiento entre frames dentro de la ROI (fracción de píxeles que cambian)
+  stability_max_motion_ratio: 0.03
+  # Tolerancia de centrado del centroide respecto al centro de la ROI (0.0..0.5)
+  center_tolerance_x: 0.28
+  center_tolerance_y: 0.28
+  # Frames vacíos consecutivos para resetear y permitir la siguiente botella
+  empty_frames_required: 3
+  # Desenfoque gaussiano (impar) para reducir ruido de cámara
+  blur_kernel_size: 5
+  # Ruta donde se persiste la imagen de referencia de fondo vacío
+  background_path: "data/background_ref.jpg"
+
+dataset:
+  base_dir: "dataset"
+  categories:
+    good: "good"
+    mal_estado: "defect/mal_estado"
+    sin_tapa: "defect/sin_tapa"
+    poco_liquido: "defect/poco_liquido"
+    nulo_liquido: "defect/nulo_liquido"
+  # Diferencia mínima (MAD en escala de grises 0..255) para evitar fotos buenas idénticas
+  min_variation_diff: 4.0
+
+detector:
+  # "mock" o "onnx"
+  type: "mock"
+  onnx_model_path: "models/patchcore.onnx"
+  model_meta_path: "models/model_meta.json"
+  threshold: 0.5
+  input_size: [224, 224]
+  mock_defect_probability: 0.15
+
+storage:
+  database_path: "data/tria.db"
+  snapshots_dir: "data/snapshots"
+  # Política de imágenes: "defects_only" | "defects_and_sample" | "all" | "none"
+  image_policy: "defects_only"
+  # Si image_policy == "defects_and_sample", guarda 1 de cada N botellas correctas
+  good_sample_every_n: 20
+  # Limpieza automática de imágenes con más de X días
+  retention_days: 15
+  # Aviso en interfaz cuando el espacio libre en disco sea menor a este valor (MB)
+  min_free_disk_mb: 1024
+
+line:
+  default_line_id: "1"
+  name: "Línea 1"
+  product: "Botella PET"
+
+server:
+  cors_origins:
+    - "http://localhost:5173"
+    - "http://127.0.0.1:5173"
+    - "http://localhost:8080"
+    - "http://127.0.0.1:8080"
+    - "tauri://localhost"
+    - "http://tauri.localhost"

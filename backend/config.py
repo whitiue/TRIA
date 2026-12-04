@@ -1,27 +1,177 @@
+from __future__ import annotations
+
+import os
 from functools import lru_cache
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+load_dotenv()
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "config.yaml"
 
 
-class Settings(BaseSettings):
-    """Configuración mínima del backend para conectar la cámara ESP32-S3."""
+class CameraConfig(BaseModel):
+    stream_url: str = "http://192.168.4.1:81/stream"
+    health_url: str = ""
+    timeout_seconds: float = 5.0
+    reconnect_initial_delay_seconds: float = 1.0
+    reconnect_max_delay_seconds: float = 10.0
+    read_timeout_seconds: float = 8.0
+    jpeg_quality: int = Field(default=80, ge=10, le=100)
 
-    camera_stream_url: str = "http://192.168.4.1:81/stream"
-    camera_health_url: str = ""
-    camera_timeout_seconds: float = 5.0
-    cors_origins: list[str] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-    ]
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
+class RoiConfig(BaseModel):
+    x: float = Field(default=0.25, ge=0.0, lt=1.0)
+    y: float = Field(default=0.15, ge=0.0, lt=1.0)
+    width: float = Field(default=0.50, gt=0.05, le=1.0)
+    height: float = Field(default=0.70, gt=0.05, le=1.0)
+
+
+class PresenceDetectorConfig(BaseModel):
+    sensitivity: int = Field(default=25, ge=5, le=120)
+    min_area_ratio: float = Field(default=0.12, gt=0.0, le=1.0)
+    stability_seconds: float = Field(default=0.45, ge=0.0, le=10.0)
+    stability_max_motion_ratio: float = Field(default=0.03, gt=0.0, le=1.0)
+    center_tolerance_x: float = Field(default=0.28, gt=0.0, le=0.5)
+    center_tolerance_y: float = Field(default=0.28, gt=0.0, le=0.5)
+    empty_frames_required: int = Field(default=3, ge=1, le=60)
+    blur_kernel_size: int = Field(default=5, ge=1, le=31)
+    background_path: str = "data/background_ref.jpg"
+
+
+class DatasetConfig(BaseModel):
+    base_dir: str = "dataset"
+    categories: dict[str, str] = Field(
+        default_factory=lambda: {
+            "good": "good",
+            "mal_estado": "defect/mal_estado",
+            "sin_tapa": "defect/sin_tapa",
+            "poco_liquido": "defect/poco_liquido",
+            "nulo_liquido": "defect/nulo_liquido",
+        }
+    )
+    min_variation_diff: float = Field(default=4.0, ge=0.0)
+
+
+class DetectorConfig(BaseModel):
+    type: Literal["mock", "onnx"] = "mock"
+    onnx_model_path: str = "models/patchcore.onnx"
+    model_meta_path: str = "models/model_meta.json"
+    threshold: float = Field(default=0.5, ge=0.0)
+    input_size: tuple[int, int] = (224, 224)
+    mock_defect_probability: float = Field(default=0.15, ge=0.0, le=1.0)
+
+
+class StorageConfig(BaseModel):
+    database_path: str = "data/tria.db"
+    snapshots_dir: str = "data/snapshots"
+    image_policy: Literal["defects_only", "defects_and_sample", "all", "none"] = "defects_only"
+    good_sample_every_n: int = Field(default=20, ge=1)
+    retention_days: int = Field(default=15, ge=1)
+    min_free_disk_mb: int = Field(default=1024, ge=50)
+
+
+class LineDefaultsConfig(BaseModel):
+    default_line_id: str = "1"
+    name: str = "Línea 1"
+    product: str = "Botella PET"
+
+
+class ServerConfig(BaseModel):
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "tauri://localhost",
+            "http://tauri.localhost",
+        ]
     )
 
 
+class TriaConfig(BaseModel):
+    camera: CameraConfig = Field(default_factory=CameraConfig)
+    roi: RoiConfig = Field(default_factory=RoiConfig)
+    presence_detector: PresenceDetectorConfig = Field(default_factory=PresenceDetectorConfig)
+    dataset: DatasetConfig = Field(default_factory=DatasetConfig)
+    detector: DetectorConfig = Field(default_factory=DetectorConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
+    line: LineDefaultsConfig = Field(default_factory=LineDefaultsConfig)
+    server: ServerConfig = Field(default_factory=ServerConfig)
+
+    # Propiedades de compatibilidad con configuración previa
+    @property
+    def camera_stream_url(self) -> str:
+        return self.camera.stream_url
+
+    @property
+    def camera_health_url(self) -> str:
+        return self.camera.health_url
+
+    @property
+    def camera_timeout_seconds(self) -> float:
+        return self.camera.timeout_seconds
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return self.server.cors_origins
+
+
+def get_config_path() -> Path:
+    env_path = os.getenv("TRIA_CONFIG_PATH", "").strip()
+    if env_path:
+        return Path(env_path)
+    return DEFAULT_CONFIG_PATH
+
+
+def resolve_project_path(raw_path: str | Path) -> Path:
+    path = Path(raw_path)
+    if path.is_absolute():
+        return path
+    return PROJECT_ROOT / path
+
+
+def load_config(config_path: Path | None = None) -> TriaConfig:
+    path = config_path or get_config_path()
+    data: dict[str, Any] = {}
+    if path.exists():
+        with path.open("r", encoding="utf-8") as fh:
+            loaded = yaml.safe_load(fh)
+            if isinstance(loaded, dict):
+                data = loaded
+
+    cfg = TriaConfig.model_validate(data)
+
+    # Overrides opcionales desde variables de entorno (.env)
+    env_stream = os.getenv("CAMERA_STREAM_URL", "").strip()
+    if env_stream:
+        cfg.camera.stream_url = env_stream
+    env_health = os.getenv("CAMERA_HEALTH_URL", "").strip()
+    if env_health:
+        cfg.camera.health_url = env_health
+    env_detector = os.getenv("TRIA_DETECTOR_TYPE", "").strip().lower()
+    if env_detector in ("mock", "onnx"):
+        cfg.detector.type = env_detector  # type: ignore[assignment]
+
+    return cfg
+
+
+def save_config(cfg: TriaConfig, config_path: Path | None = None) -> Path:
+    path = config_path or get_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = cfg.model_dump(mode="json")
+    with path.open("w", encoding="utf-8") as fh:
+        yaml.safe_dump(payload, fh, allow_unicode=True, sort_keys=False)
+    get_settings.cache_clear()
+    return path
+
+
 @lru_cache
-def get_settings() -> Settings:
-    return Settings()
+def get_settings() -> TriaConfig:
+    return load_config()

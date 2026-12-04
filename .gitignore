@@ -10,3 +10,23 @@ test-results
 !.env.example
 *.local
 .DS_Store
+
+# Python / TRIA backend
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Dataset, modelos y datos locales (repositorio público)
+dataset/
+models/*.onnx
+models/*.pt
+models/*.pth
+models/*.ckpt
+models/*.bin
+*.db
+*.sqlite
+*.sqlite3
+data/
+logs/
