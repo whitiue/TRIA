@@ -37,7 +37,7 @@ export function LineCard({ line, onSelect }: LineCardProps) {
                   isActive ? 'bg-emerald-400 animate-pulse' : 'bg-white/50'
                 }`}
               />
-              {isActive ? 'Cámara activa' : 'Sin cámara'}
+              {isActive ? 'Cámara activa' : 'Deshabilitada'}
             </span>
           </div>
           <p className="text-xs sm:text-sm text-white/80 mt-0.5">

@@ -1,5 +1,10 @@
-import { addDays, startOfDay } from 'date-fns';
-import type { Shift } from '../../types';
+import { addDays, endOfDay, setHours, setMinutes, startOfDay } from 'date-fns';
+import type {
+  AnalysisRange,
+  AnalysisRangePreset,
+  LineConfig,
+  Shift,
+} from '../../types';
 
 export interface TimeInterval {
   start: Date;
@@ -186,4 +191,55 @@ export function findContainingInterval(
     }
   }
   return null;
+}
+
+export function resolvePresetRange(
+  preset: AnalysisRangePreset,
+  config: LineConfig | null | undefined,
+  referenceNow: Date
+): AnalysisRange {
+  if (preset === 'last_hour') {
+    const start = new Date(referenceNow.getTime() - 3600_000);
+    return {
+      preset,
+      start: start.toISOString(),
+      end: referenceNow.toISOString(),
+    };
+  }
+
+  if (preset === 'current_shift' && config && config.shifts.length > 0) {
+    const shift = config.shifts[0];
+    const startMin = parseTimeToMinutes(shift.startTime);
+    const endMin = parseTimeToMinutes(shift.endTime);
+    if (!Number.isNaN(startMin) && !Number.isNaN(endMin)) {
+      const start = setMinutes(
+        setHours(startOfDay(referenceNow), Math.floor(startMin / 60)),
+        startMin % 60
+      );
+      const crossesMidnight = endMin <= startMin;
+      const endBase = crossesMidnight
+        ? addDays(startOfDay(referenceNow), 1)
+        : startOfDay(referenceNow);
+      const end = setMinutes(setHours(endBase, Math.floor(endMin / 60)), endMin % 60);
+      return {
+        preset,
+        start: start.toISOString(),
+        end: end.toISOString(),
+      };
+    }
+  }
+
+  if (preset === 'today') {
+    return {
+      preset,
+      start: startOfDay(referenceNow).toISOString(),
+      end: endOfDay(referenceNow).toISOString(),
+    };
+  }
+
+  return {
+    preset,
+    start: startOfDay(referenceNow).toISOString(),
+    end: referenceNow.toISOString(),
+  };
 }

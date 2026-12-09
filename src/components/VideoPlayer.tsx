@@ -3,6 +3,7 @@ import {
   Camera,
   Pause,
   Play,
+  PowerOff,
   RefreshCw,
   Square,
   VideoOff,
@@ -12,6 +13,7 @@ import { useEffect, useState } from 'react';
 
 interface VideoPlayerProps {
   streamUrl?: string | null;
+  softwareDisabled?: boolean;
   flashBorder?: boolean;
   isSoundPlaying?: boolean;
   onPlayAlertSound?: () => void;
@@ -27,6 +29,7 @@ interface VideoPlayerProps {
  */
 export function VideoPlayer({
   streamUrl = null,
+  softwareDisabled = false,
   flashBorder = false,
   isSoundPlaying = false,
   onPlayAlertSound,
@@ -76,21 +79,36 @@ export function VideoPlayer({
           </div>
         </div>
 
-        {!streamUrl && (
-          <div className="flex flex-col items-center justify-center gap-3 text-white/60 px-4 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
-              <VideoOff className="w-8 h-8 text-white/40" />
+        {softwareDisabled ? (
+          <div className="flex flex-col items-center justify-center gap-3 text-white/70 px-4 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center">
+              <PowerOff className="w-8 h-8 text-amber-300" />
             </div>
-            <p className="text-base sm:text-lg font-semibold text-white/80">
-              Sin señal de cámara
+            <p className="text-base sm:text-lg font-semibold text-white">
+              Cámara deshabilitada en esta pestaña
             </p>
-            <p className="text-xs text-white/45 max-w-xs">
-              Verifica la conexión física o el endpoint configurado para esta línea.
+            <p className="text-xs text-white/55 max-w-sm">
+              Deshabilitada / Apagado a nivel software. La cámara física ESP32-S3 sigue
+              encendida y puedes volver a habilitarla cuando lo necesites.
             </p>
           </div>
+        ) : (
+          !streamUrl && (
+            <div className="flex flex-col items-center justify-center gap-3 text-white/60 px-4 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
+                <VideoOff className="w-8 h-8 text-white/40" />
+              </div>
+              <p className="text-base sm:text-lg font-semibold text-white/80">
+                Sin señal de cámara
+              </p>
+              <p className="text-xs text-white/45 max-w-xs">
+                Verifica la conexión física o el endpoint configurado para esta línea.
+              </p>
+            </div>
+          )
         )}
 
-        {isMockStream && (
+        {!softwareDisabled && isMockStream && (
           <div className="w-full h-full relative flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(14,116,255,0.12),transparent_60%),linear-gradient(180deg,#091224_0%,#050b16_100%)] select-none">
             {/* Cuadrícula sutil de cámara industrial */}
             <div
@@ -145,7 +163,8 @@ export function VideoPlayer({
           </div>
         )}
 
-        {hasRealStream &&
+        {!softwareDisabled &&
+          hasRealStream &&
           (streamError ? (
             <div className="flex flex-col items-center justify-center gap-3 text-white/75 px-4 text-center">
               <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">

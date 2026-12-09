@@ -1,8 +1,18 @@
-import { Camera, Database, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  Camera,
+  ClipboardCheck,
+  Database,
+  GraduationCap,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { env } from '../config/env';
+import { getAuthHeaders } from '../services';
 
-type DatasetCategory = 'good' | 'mal_estado' | 'sin_tapa' | 'poco_liquido' | 'nulo_liquido';
+type DatasetSplit = 'train' | 'eval';
+type DatasetCategory =
+  'good' | 'mal_estado' | 'sin_tapa' | 'poco_liquido' | 'nulo_liquido';
 
 interface DatasetCounts {
   good: number;
@@ -12,6 +22,15 @@ interface DatasetCounts {
   nulo_liquido: number;
   total: number;
 }
+
+const EMPTY_COUNTS: DatasetCounts = {
+  good: 0,
+  mal_estado: 0,
+  sin_tapa: 0,
+  poco_liquido: 0,
+  nulo_liquido: 0,
+  total: 0,
+};
 
 interface PipelineStatusResponse {
   camera?: {
@@ -25,12 +44,18 @@ interface PipelineStatusResponse {
   dataset?: {
     auto_capture_enabled: boolean;
     auto_capture_category: DatasetCategory;
+    auto_capture_split?: DatasetSplit;
     counts: DatasetCounts;
+    counts_by_split?: Record<DatasetSplit, DatasetCounts>;
   };
 }
 
 const CATEGORIES: Array<{ key: DatasetCategory; label: string; tone: string }> = [
-  { key: 'good', label: 'Buena (good)', tone: 'bg-emerald-600/80 hover:bg-emerald-500' },
+  {
+    key: 'good',
+    label: 'Buena (good)',
+    tone: 'bg-emerald-600/80 hover:bg-emerald-500',
+  },
   {
     key: 'mal_estado',
     label: 'Mal estado',
@@ -54,13 +79,12 @@ const CATEGORIES: Array<{ key: DatasetCategory; label: string; tone: string }> =
 ];
 
 export function DatasetCapturePanel() {
-  const [counts, setCounts] = useState<DatasetCounts>({
-    good: 0,
-    mal_estado: 0,
-    sin_tapa: 0,
-    poco_liquido: 0,
-    nulo_liquido: 0,
-    total: 0,
+  const [split, setSplit] = useState<DatasetSplit>('train');
+  const [countsBySplit, setCountsBySplit] = useState<
+    Record<DatasetSplit, DatasetCounts>
+  >({
+    train: { ...EMPTY_COUNTS },
+    eval: { ...EMPTY_COUNTS },
   });
   const [cameraStatus, setCameraStatus] = useState<string>('sin_senal');
   const [cameraFps, setCameraFps] = useState<number>(0);
@@ -70,9 +94,13 @@ export function DatasetCapturePanel() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
 
+  const counts = countsBySplit[split] ?? EMPTY_COUNTS;
+
   const refreshStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${env.apiBaseUrl}/pipeline/status`);
+      const res = await fetch(`${env.apiBaseUrl}/pipeline/status`, {
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) return;
       const data = (await res.json()) as PipelineStatusResponse;
       setBackendOnline(true);
@@ -84,7 +112,11 @@ export function DatasetCapturePanel() {
         setPresenceState(data.presence.state);
       }
       if (data.dataset) {
-        setCounts(data.dataset.counts);
+        if (data.dataset.counts_by_split) {
+          setCountsBySplit(data.dataset.counts_by_split);
+        } else {
+          setCountsBySplit((prev) => ({ ...prev, train: data.dataset!.counts }));
+        }
         setAutoCapture(data.dataset.auto_capture_enabled);
         setAutoCategory(data.dataset.auto_capture_category);
       }
@@ -106,6 +138,7 @@ export function DatasetCapturePanel() {
     try {
       const res = await fetch(`${env.apiBaseUrl}/camera/background`, {
         method: 'POST',
+        headers: getAuthHeaders(),
       });
       const data = (await res.json()) as { message?: string; detail?: string };
       if (!res.ok) {
@@ -123,8 +156,8 @@ export function DatasetCapturePanel() {
     setFeedback(null);
     try {
       const res = await fetch(
-        `${env.apiBaseUrl}/dataset/capture?category=${encodeURIComponent(category)}`,
-        { method: 'POST' }
+        `${env.apiBaseUrl}/dataset/capture?category=${encodeURIComponent(category)}&split=${split}`,
+        { method: 'POST', headers: getAuthHeaders() }
       );
       const data = (await res.json()) as {
         saved?: boolean;
@@ -132,17 +165,20 @@ export function DatasetCapturePanel() {
         detail?: string;
         filename?: string;
         counts?: DatasetCounts;
+        counts_by_split?: Record<DatasetSplit, DatasetCounts>;
       };
       if (!res.ok) {
         setFeedback(data.detail ?? 'No se pudo capturar la imagen.');
         return;
       }
-      if (data.counts) {
-        setCounts(data.counts);
+      if (data.counts_by_split) {
+        setCountsBySplit(data.counts_by_split);
+      } else if (data.counts) {
+        setCountsBySplit((prev) => ({ ...prev, [split]: data.counts! }));
       }
       setFeedback(
         data.saved
-          ? `Guardada: ${data.filename}`
+          ? `[${split === 'train' ? 'Entrenamiento' : 'Examen'}] Guardada: ${data.filename}`
           : (data.message ?? 'Imagen omitida (duplicada).')
       );
     } catch {
@@ -152,41 +188,67 @@ export function DatasetCapturePanel() {
 
   const handleToggleAutoCapture = async (
     nextEnabled: boolean,
-    nextCategory: DatasetCategory
+    nextCategory: DatasetCategory,
+    nextSplit: DatasetSplit = split
   ) => {
     try {
       const res = await fetch(`${env.apiBaseUrl}/dataset/auto-capture`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: nextEnabled, category: nextCategory }),
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: nextEnabled,
+          category: nextCategory,
+          split: nextSplit,
+        }),
       });
       if (!res.ok) return;
       const data = (await res.json()) as {
         auto_capture_enabled: boolean;
         auto_capture_category: DatasetCategory;
         counts: DatasetCounts;
+        counts_by_split?: Record<DatasetSplit, DatasetCounts>;
       };
       setAutoCapture(data.auto_capture_enabled);
       setAutoCategory(data.auto_capture_category);
-      setCounts(data.counts);
+      if (data.counts_by_split) {
+        setCountsBySplit(data.counts_by_split);
+      }
     } catch {
       setFeedback('Backend local no disponible.');
+    }
+  };
+
+  const handleSplitChange = (nextSplit: DatasetSplit) => {
+    setSplit(nextSplit);
+    setFeedback(null);
+    if (autoCapture) {
+      void handleToggleAutoCapture(true, autoCategory, nextSplit);
     }
   };
 
   const handleResetDataset = async () => {
     setFeedback(null);
     try {
-      const res = await fetch(`${env.apiBaseUrl}/dataset/reset`, {
+      const res = await fetch(`${env.apiBaseUrl}/dataset/reset?split=${split}`, {
         method: 'POST',
+        headers: getAuthHeaders(),
       });
       if (!res.ok) {
         setFeedback('No se pudo reiniciar el dataset.');
         return;
       }
-      const data = (await res.json()) as { deleted: number; counts: DatasetCounts };
-      setCounts(data.counts);
-      setFeedback(`Dataset reiniciado a 0 (${data.deleted} imágenes eliminadas).`);
+      const data = (await res.json()) as {
+        deleted: number;
+        counts: DatasetCounts;
+        counts_by_split?: Record<DatasetSplit, DatasetCounts>;
+      };
+      if (data.counts_by_split) {
+        setCountsBySplit(data.counts_by_split);
+      } else {
+        setCountsBySplit((prev) => ({ ...prev, [split]: data.counts }));
+      }
+      const label = split === 'train' ? 'Entrenamiento' : 'Examen';
+      setFeedback(`${label} reiniciado a 0 (${data.deleted} imágenes eliminadas).`);
     } catch {
       setFeedback('Backend local no disponible.');
     }
@@ -216,8 +278,58 @@ export function DatasetCapturePanel() {
         </button>
       </div>
 
+      {/* Selector de carpeta destino: Entrenamiento (train) vs Examen (eval) */}
+      <div
+        role="group"
+        aria-label="Destino del dataset"
+        className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-950/70 border border-white/10 p-1"
+      >
+        <button
+          type="button"
+          onClick={() => handleSplitChange('train')}
+          aria-pressed={split === 'train'}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+            split === 'train'
+              ? 'bg-tria-action text-white shadow'
+              : 'text-white/65 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+          <span>Entrenar</span>
+          <span className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] tabular-nums">
+            {countsBySplit.train.total}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSplitChange('eval')}
+          aria-pressed={split === 'eval'}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+            split === 'eval'
+              ? 'bg-violet-600 text-white shadow'
+              : 'text-white/65 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+          <span>Examen</span>
+          <span className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] tabular-nums">
+            {countsBySplit.eval.total}
+          </span>
+        </button>
+      </div>
+
+      <p className="text-[11px] text-sky-200/75 text-center">
+        Guardando en:{' '}
+        <code className="text-white">
+          dataset/{split === 'train' ? 'train' : 'eval'}/
+        </code>
+      </p>
+
       <div className="flex flex-wrap gap-1.5 text-[11px]">
-        <span className={`px-2 py-0.5 rounded-full border font-medium ${statusBadgeClass}`}>
+        <span
+          className={`px-2 py-0.5 rounded-full border font-medium ${statusBadgeClass}`}
+        >
           {backendOnline ? `${cameraStatus} · ${cameraFps} FPS` : 'backend offline'}
         </span>
         <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-sky-200">
@@ -257,7 +369,9 @@ export function DatasetCapturePanel() {
           <input
             type="checkbox"
             checked={autoCapture}
-            onChange={(e) => void handleToggleAutoCapture(e.target.checked, autoCategory)}
+            onChange={(e) =>
+              void handleToggleAutoCapture(e.target.checked, autoCategory)
+            }
             className="rounded"
           />
           <span>Auto-capturar al detectar botella</span>
@@ -272,13 +386,15 @@ export function DatasetCapturePanel() {
         >
           {CATEGORIES.map((cat) => (
             <option key={cat.key} value={cat.key}>
-              Auto: {cat.label}
+              Auto ({split}): {cat.label}
             </option>
           ))}
         </select>
 
         <div className="flex items-center justify-between pt-1">
-          <span className="text-white/60 tabular-nums">Total: {counts.total}</span>
+          <span className="text-white/60 tabular-nums">
+            Total ({split === 'train' ? 'Entrenar' : 'Examen'}): {counts.total}
+          </span>
           <button
             type="button"
             onClick={() => void handleResetDataset()}

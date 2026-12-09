@@ -29,12 +29,14 @@ import {
 import { Header } from '../components/Header';
 import { KpiCard } from '../components/KpiCard';
 import { Panel } from '../components/Panel';
-import { linesService, metricsService } from '../services';
-import type {
-  AnalysisRange,
-  AnalysisRangePreset,
-  Metrics,
-  ProductionLine,
+import { configService, linesService, metricsService } from '../services';
+import {
+  type AnalysisRange,
+  type AnalysisRangePreset,
+  DEFAULT_ENABLED_METRICS,
+  type EnabledMetricsConfig,
+  type Metrics,
+  type ProductionLine,
 } from '../types';
 
 const PRESET_OPTIONS: Array<{ value: AnalysisRangePreset; label: string }> = [
@@ -76,6 +78,9 @@ export function Indicators() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [enabledMetrics, setEnabledMetrics] = useState<EnabledMetricsConfig>(
+    DEFAULT_ENABLED_METRICS
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,11 +88,16 @@ export function Indicators() {
     setLoading(true);
     setError(null);
     try {
-      const [lineData, resolvedRange] = await Promise.all([
+      const [lineData, resolvedRange, lineConfig] = await Promise.all([
         linesService.getLine(id),
         metricsService.getPresetRange(preset, id),
+        configService.getConfig(id),
       ]);
       setLine(lineData);
+      setEnabledMetrics({
+        ...DEFAULT_ENABLED_METRICS,
+        ...(lineConfig?.enabledMetrics ?? {}),
+      });
 
       let activeRange: AnalysisRange = resolvedRange;
       if (preset === 'custom') {
@@ -281,266 +291,297 @@ export function Indicators() {
             <>
               {/* Tarjetas KPI */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <KpiCard
-                  title="Capacidad"
-                  icon={<Gauge className="w-4 h-4" />}
-                  value={
-                    metrics.capacity.bottlesPerMin !== null
-                      ? `${formatNumber(metrics.capacity.bottlesPerMin, 1)} bot/min`
-                      : '—'
-                  }
-                  subtitle={`${formatNumber(metrics.capacity.bottlesPerHour, 0)} bot/h · ${formatNumber(metrics.capacity.nominalPercent, 1)}% de la velocidad nominal`}
-                  missingLabel={
-                    missingNominalOrShifts ? missingLabelNominalOrShifts : null
-                  }
-                  configLink={configPath}
-                />
+                {enabledMetrics.capacity && (
+                  <KpiCard
+                    title="Capacidad"
+                    icon={<Gauge className="w-4 h-4" />}
+                    value={
+                      metrics.capacity.bottlesPerMin !== null
+                        ? `${formatNumber(metrics.capacity.bottlesPerMin, 1)} bot/min`
+                        : '—'
+                    }
+                    subtitle={`${formatNumber(metrics.capacity.bottlesPerHour, 0)} bot/h · ${formatNumber(metrics.capacity.nominalPercent, 1)}% de la velocidad nominal`}
+                    missingLabel={
+                      missingNominalOrShifts ? missingLabelNominalOrShifts : null
+                    }
+                    configLink={configPath}
+                  />
+                )}
 
-                <KpiCard
-                  title="Calidad"
-                  icon={<CheckCircle2 className="w-4 h-4" />}
-                  value={formatNumber(metrics.qualityPercent, 2, '%')}
-                  subtitle={`${metrics.goodBottles} correctas de ${metrics.totalBottles} totales`}
-                />
+                {enabledMetrics.quality && (
+                  <KpiCard
+                    title="Calidad"
+                    icon={<CheckCircle2 className="w-4 h-4" />}
+                    value={formatNumber(metrics.qualityPercent, 2, '%')}
+                    subtitle={`${metrics.goodBottles} correctas de ${metrics.totalBottles} totales`}
+                  />
+                )}
 
-                <KpiCard
-                  title="Desperdicio"
-                  icon={<Trash2 className="w-4 h-4" />}
-                  value={`${metrics.waste.defectiveCount} bot (${formatNumber(metrics.waste.defectivePercent, 2, '%')})`}
-                  subtitle={
-                    metrics.waste.costMxn !== null
-                      ? `Costo: $${metrics.waste.costMxn.toFixed(2)} MXN`
-                      : undefined
-                  }
-                  missingLabel={
-                    metrics.missingConfig.costPerBottle ? 'costo por botella' : null
-                  }
-                  configLink={configPath}
-                />
+                {enabledMetrics.waste && (
+                  <KpiCard
+                    title="Desperdicio"
+                    icon={<Trash2 className="w-4 h-4" />}
+                    value={`${metrics.waste.defectiveCount} bot (${formatNumber(metrics.waste.defectivePercent, 2, '%')})`}
+                    subtitle={
+                      metrics.waste.costMxn !== null
+                        ? `Costo: $${metrics.waste.costMxn.toFixed(2)} MXN`
+                        : undefined
+                    }
+                    missingLabel={
+                      metrics.missingConfig.costPerBottle ? 'costo por botella' : null
+                    }
+                    configLink={configPath}
+                  />
+                )}
 
-                <KpiCard
-                  title="OEE"
-                  icon={<Activity className="w-4 h-4" />}
-                  value={formatNumber(metrics.oee.overallPercent, 1, '%')}
-                  missingLabel={
-                    missingNominalOrShifts ? missingLabelNominalOrShifts : null
-                  }
-                  configLink={configPath}
-                >
-                  <p className="text-xs text-white/75">
-                    Disp: {formatNumber(metrics.oee.availabilityPercent, 1, '%')} ·
-                    Rend: {formatNumber(metrics.oee.performancePercent, 1, '%')} · Cal:{' '}
-                    {formatNumber(metrics.oee.qualityPercent, 1, '%')}
-                  </p>
-                </KpiCard>
+                {enabledMetrics.oee && (
+                  <KpiCard
+                    title="OEE"
+                    icon={<Activity className="w-4 h-4" />}
+                    value={formatNumber(metrics.oee.overallPercent, 1, '%')}
+                    missingLabel={
+                      missingNominalOrShifts ? missingLabelNominalOrShifts : null
+                    }
+                    configLink={configPath}
+                  >
+                    <p className="text-xs text-white/75">
+                      Disp: {formatNumber(metrics.oee.availabilityPercent, 1, '%')} ·
+                      Rend: {formatNumber(metrics.oee.performancePercent, 1, '%')} ·
+                      Cal: {formatNumber(metrics.oee.qualityPercent, 1, '%')}
+                    </p>
+                  </KpiCard>
+                )}
 
-                <KpiCard
-                  title="Ritmo de la línea"
-                  icon={<Timer className="w-4 h-4" />}
-                  value={formatNumber(metrics.times.avgPaceSeconds, 2, ' s')}
-                  subtitle={`Máximo entre botellas: ${formatNumber(metrics.times.maxPaceSeconds, 1, ' s')}`}
-                />
+                {enabledMetrics.capacity && (
+                  <KpiCard
+                    title="Ritmo de la línea"
+                    icon={<Timer className="w-4 h-4" />}
+                    value={formatNumber(metrics.times.avgPaceSeconds, 2, ' s')}
+                    subtitle={`Máximo entre botellas: ${formatNumber(metrics.times.maxPaceSeconds, 1, ' s')}`}
+                  />
+                )}
 
-                <KpiCard
-                  title="Latencia de alerta"
-                  icon={<Zap className="w-4 h-4" />}
-                  value={formatNumber(metrics.times.avgAlertLatencySeconds, 2, ' s')}
-                  subtitle={`Máximo: ${formatNumber(metrics.times.maxAlertLatencySeconds, 1, ' s')}`}
-                />
+                {enabledMetrics.times && (
+                  <>
+                    <KpiCard
+                      title="Latencia de alerta"
+                      icon={<Zap className="w-4 h-4" />}
+                      value={formatNumber(
+                        metrics.times.avgAlertLatencySeconds,
+                        2,
+                        ' s'
+                      )}
+                      subtitle={`Máximo: ${formatNumber(metrics.times.maxAlertLatencySeconds, 1, ' s')}`}
+                    />
 
-                <KpiCard
-                  title="Tiempo de reacción"
-                  icon={<UserCheck className="w-4 h-4" />}
-                  value={formatNumber(
-                    metrics.times.avgOperatorReactionSeconds,
-                    1,
-                    ' s'
-                  )}
-                  subtitle={`${metrics.times.unattendedAlertsCount} alertas sin atender`}
-                />
+                    <KpiCard
+                      title="Tiempo de reacción"
+                      icon={<UserCheck className="w-4 h-4" />}
+                      value={formatNumber(
+                        metrics.times.avgOperatorReactionSeconds,
+                        1,
+                        ' s'
+                      )}
+                      subtitle={`${metrics.times.unattendedAlertsCount} alertas sin atender`}
+                    />
+                  </>
+                )}
 
-                <KpiCard
-                  title="Paros en el rango"
-                  icon={<OctagonAlert className="w-4 h-4" />}
-                  value={String(metrics.stops.count)}
-                  subtitle={`Total detenido: ${formatDuration(metrics.stops.totalSeconds)} · Más largo: ${formatDuration(metrics.stops.longestSeconds)}`}
-                  missingLabel={
-                    metrics.missingConfig.shifts
-                      ? 'turnos'
-                      : metrics.missingConfig.stopThreshold
-                        ? 'umbral de paro'
-                        : null
-                  }
-                  configLink={configPath}
-                />
+                {enabledMetrics.stops && (
+                  <KpiCard
+                    title="Paros en el rango"
+                    icon={<OctagonAlert className="w-4 h-4" />}
+                    value={String(metrics.stops.count)}
+                    subtitle={`Total detenido: ${formatDuration(metrics.stops.totalSeconds)} · Más largo: ${formatDuration(metrics.stops.longestSeconds)}`}
+                    missingLabel={
+                      metrics.missingConfig.shifts
+                        ? 'turnos'
+                        : metrics.missingConfig.stopThreshold
+                          ? 'umbral de paro'
+                          : null
+                    }
+                    configLink={configPath}
+                  />
+                )}
               </div>
 
               {/* Gráficas */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <Panel className="p-5 sm:p-6">
-                  <h2 className="text-base font-bold text-white mb-4">
-                    Botellas producidas por intervalo
-                  </h2>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={metrics.charts.productionByInterval}>
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.1)"
-                        />
-                        <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
-                        <YAxis stroke="#CBD5E1" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#021F54',
-                            borderColor: 'rgba(255,255,255,0.2)',
-                            borderRadius: '12px',
-                            color: '#ffffff',
-                          }}
-                          formatter={(val) => [`${val ?? '—'} botellas`, 'Producción']}
-                        />
-                        <Bar dataKey="bottles" fill="#2E86DE" radius={[6, 6, 0, 0]} />
-                        {metrics.charts.productionByInterval[0]?.nominalTarget && (
-                          <ReferenceLine
-                            y={metrics.charts.productionByInterval[0].nominalTarget}
-                            stroke="#5CB32E"
-                            strokeDasharray="4 4"
-                            label={{
-                              value: 'Nominal',
-                              fill: '#5CB32E',
-                              fontSize: 11,
-                            }}
+                {enabledMetrics.capacity && (
+                  <Panel className="p-5 sm:p-6">
+                    <h2 className="text-base font-bold text-white mb-4">
+                      Botellas producidas por intervalo
+                    </h2>
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={metrics.charts.productionByInterval}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(255,255,255,0.1)"
                           />
-                        )}
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </Panel>
+                          <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
+                          <YAxis stroke="#CBD5E1" fontSize={12} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#021F54',
+                              borderColor: 'rgba(255,255,255,0.2)',
+                              borderRadius: '12px',
+                              color: '#ffffff',
+                            }}
+                            formatter={(val) => [
+                              `${val ?? '—'} botellas`,
+                              'Producción',
+                            ]}
+                          />
+                          <Bar dataKey="bottles" fill="#2E86DE" radius={[6, 6, 0, 0]} />
+                          {metrics.charts.productionByInterval[0]?.nominalTarget && (
+                            <ReferenceLine
+                              y={metrics.charts.productionByInterval[0].nominalTarget}
+                              stroke="#5CB32E"
+                              strokeDasharray="4 4"
+                              label={{
+                                value: 'Nominal',
+                                fill: '#5CB32E',
+                                fontSize: 11,
+                              }}
+                            />
+                          )}
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </Panel>
+                )}
 
-                <Panel className="p-5 sm:p-6">
-                  <h2 className="text-base font-bold text-white mb-4">
-                    Calidad en el tiempo (%)
-                  </h2>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={metrics.charts.qualityOverTime}>
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.1)"
-                        />
-                        <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
-                        <YAxis domain={[85, 100]} stroke="#CBD5E1" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#021F54',
-                            borderColor: 'rgba(255,255,255,0.2)',
-                            borderRadius: '12px',
-                            color: '#ffffff',
-                          }}
-                          formatter={(val) => [
-                            val !== undefined ? `${Number(val).toFixed(2)}%` : '—',
-                            'Calidad',
-                          ]}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="qualityPercent"
-                          stroke="#5CB32E"
-                          strokeWidth={2.5}
-                          dot={{ r: 3 }}
-                          connectNulls
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </Panel>
+                {enabledMetrics.quality && (
+                  <Panel className="p-5 sm:p-6">
+                    <h2 className="text-base font-bold text-white mb-4">
+                      Calidad en el tiempo (%)
+                    </h2>
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={metrics.charts.qualityOverTime}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(255,255,255,0.1)"
+                          />
+                          <XAxis dataKey="label" stroke="#CBD5E1" fontSize={12} />
+                          <YAxis domain={[85, 100]} stroke="#CBD5E1" fontSize={12} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#021F54',
+                              borderColor: 'rgba(255,255,255,0.2)',
+                              borderRadius: '12px',
+                              color: '#ffffff',
+                            }}
+                            formatter={(val) => [
+                              val !== undefined ? `${Number(val).toFixed(2)}%` : '—',
+                              'Calidad',
+                            ]}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="qualityPercent"
+                            stroke="#5CB32E"
+                            strokeWidth={2.5}
+                            dot={{ r: 3 }}
+                            connectNulls
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </Panel>
+                )}
 
-                <Panel className="p-5 sm:p-6 lg:col-span-2">
-                  <h2 className="text-base font-bold text-white mb-4">
-                    Defectos por tipo
-                  </h2>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={metrics.charts.defectsByType}>
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke="rgba(255,255,255,0.1)"
-                        />
-                        <XAxis dataKey="type" stroke="#CBD5E1" fontSize={12} />
-                        <YAxis stroke="#CBD5E1" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#021F54',
-                            borderColor: 'rgba(255,255,255,0.2)',
-                            borderRadius: '12px',
-                            color: '#ffffff',
-                          }}
-                          formatter={(val) => [`${val ?? '—'} botellas`, 'Defectos']}
-                        />
-                        <Bar dataKey="count" fill="#FACC15" radius={[6, 6, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </Panel>
+                {enabledMetrics.waste && (
+                  <Panel className="p-5 sm:p-6 lg:col-span-2">
+                    <h2 className="text-base font-bold text-white mb-4">
+                      Defectos por tipo
+                    </h2>
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={metrics.charts.defectsByType}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(255,255,255,0.1)"
+                          />
+                          <XAxis dataKey="type" stroke="#CBD5E1" fontSize={12} />
+                          <YAxis stroke="#CBD5E1" fontSize={12} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#021F54',
+                              borderColor: 'rgba(255,255,255,0.2)',
+                              borderRadius: '12px',
+                              color: '#ffffff',
+                            }}
+                            formatter={(val) => [`${val ?? '—'} botellas`, 'Defectos']}
+                          />
+                          <Bar dataKey="count" fill="#FACC15" radius={[6, 6, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </Panel>
+                )}
               </div>
 
               {/* Tabla de paros */}
-              <Panel className="p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                  <h2 className="text-base sm:text-lg font-bold text-white">
-                    Paros registrados
-                  </h2>
-                  <p className="text-xs sm:text-sm text-white/75">
-                    {metrics.stops.count} paros · Total:{' '}
-                    {formatDuration(metrics.stops.totalSeconds)} · Más largo:{' '}
-                    {formatDuration(metrics.stops.longestSeconds)}
-                  </p>
-                </div>
-
-                {metrics.stops.items.length === 0 ? (
-                  <p className="text-sm text-white/65 py-4 text-center">
-                    No se detectaron paros en este rango.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-white/15 text-sky-200/75 text-xs uppercase">
-                          <th className="py-2.5 pr-4">Inicio</th>
-                          <th className="py-2.5 pr-4">Fin</th>
-                          <th className="py-2.5">Duración</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/10">
-                        {metrics.stops.items.map((stop) => (
-                          <tr
-                            key={stop.id}
-                            className={`transition-colors ${
-                              stop.ongoing ? 'bg-tria-rec/15' : 'hover:bg-white/5'
-                            }`}
-                          >
-                            <td className="py-3 pr-4 tabular-nums font-medium">
-                              {formatTimeOnly(stop.startedAt)}
-                            </td>
-                            <td className="py-3 pr-4 tabular-nums">
-                              {stop.ongoing ? (
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-tria-rec text-white">
-                                  En curso
-                                </span>
-                              ) : (
-                                formatTimeOnly(stop.endedAt)
-                              )}
-                            </td>
-                            <td className="py-3 tabular-nums font-semibold">
-                              {formatDuration(stop.durationSeconds)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+              {enabledMetrics.stops && (
+                <Panel className="p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <h2 className="text-base sm:text-lg font-bold text-white">
+                      Paros registrados
+                    </h2>
+                    <p className="text-xs sm:text-sm text-white/75">
+                      {metrics.stops.count} paros · Total:{' '}
+                      {formatDuration(metrics.stops.totalSeconds)} · Más largo:{' '}
+                      {formatDuration(metrics.stops.longestSeconds)}
+                    </p>
                   </div>
-                )}
-              </Panel>
+
+                  {metrics.stops.items.length === 0 ? (
+                    <p className="text-sm text-white/65 py-4 text-center">
+                      No se detectaron paros en este rango.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-white/15 text-sky-200/75 text-xs uppercase">
+                            <th className="py-2.5 pr-4">Inicio</th>
+                            <th className="py-2.5 pr-4">Fin</th>
+                            <th className="py-2.5">Duración</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/10">
+                          {metrics.stops.items.map((stop) => (
+                            <tr
+                              key={stop.id}
+                              className={`transition-colors ${
+                                stop.ongoing ? 'bg-tria-rec/15' : 'hover:bg-white/5'
+                              }`}
+                            >
+                              <td className="py-3 pr-4 tabular-nums font-medium">
+                                {formatTimeOnly(stop.startedAt)}
+                              </td>
+                              <td className="py-3 pr-4 tabular-nums">
+                                {stop.ongoing ? (
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-tria-rec text-white">
+                                    En curso
+                                  </span>
+                                ) : (
+                                  formatTimeOnly(stop.endedAt)
+                                )}
+                              </td>
+                              <td className="py-3 tabular-nums font-semibold">
+                                {formatDuration(stop.durationSeconds)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Panel>
+              )}
             </>
           )}
         </div>
