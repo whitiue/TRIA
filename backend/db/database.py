@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from backend.db.models import (
     LineModel,
     UserModel,
 )
+
+logger = logging.getLogger("tria.db")
 
 DEFAULT_ENABLED_METRICS = {
     "oee": True,
@@ -138,7 +142,13 @@ class DatabaseManager:
                     os.getenv("TRIA_ADMIN_NAME", "").strip()
                     or config.app.default_admin_name
                 )
-                admin_password = os.getenv("TRIA_ADMIN_PASSWORD", "").strip() or "tria1234"
+                admin_password = os.getenv("TRIA_ADMIN_PASSWORD", "").strip()
+                if not admin_password:
+                    admin_password = secrets.token_urlsafe(16)
+                    logger.warning(
+                        "TRIA_ADMIN_PASSWORD no configurado en .env; se generó contraseña temporal en memoria para %s.",
+                        admin_email,
+                    )
                 admin = UserModel(
                     id="usr-admin",
                     email=admin_email,

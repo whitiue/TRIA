@@ -11,6 +11,8 @@ test-results
 *.local
 .DS_Store
 proyecto.md
+FASE_2_PLAN.md
+fase3.md
 
 # Python / TRIA backend
 __pycache__/
