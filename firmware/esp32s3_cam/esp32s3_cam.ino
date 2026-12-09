@@ -18,6 +18,7 @@
 
 #include <Arduino.h>
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include "esp_camera.h"
 #include "esp_http_server.h"
@@ -30,11 +31,13 @@ static const char* STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %u
 
 static httpd_handle_t control_httpd = nullptr;
 static httpd_handle_t stream_httpd = nullptr;
+static Preferences wifi_prefs;
 static bool camera_ready = false;
 static uint16_t sensor_pid = 0;
 static const char* active_profile = "ninguno";
 static String active_mode = "init";
 static String active_ip = "0.0.0.0";
+static String active_ssid = "";
 
 // Pines de LEDs en DFRobot ESP32-S3 AI Camera (DFR1154)
 static constexpr int ONBOARD_LED_PIN = 3;
@@ -59,8 +62,59 @@ static void set_leds(bool on) {
 
 static void send_cors_headers(httpd_req_t* req) {
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-  httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, OPTIONS");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate");
+}
+
+static String json_escape(const String& raw) {
+  String out;
+  out.reserve(raw.length() + 4);
+  for (size_t i = 0; i < raw.length(); ++i) {
+    char c = raw[i];
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (c >= 0x20) {
+      out += c;
+    }
+  }
+  return out;
+}
+
+static String extract_json_field(const String& body, const char* key) {
+  String pattern = String("\"") + key + "\"";
+  int key_idx = body.indexOf(pattern);
+  if (key_idx < 0) return "";
+  int colon = body.indexOf(':', key_idx + pattern.length());
+  if (colon < 0) return "";
+  int q1 = body.indexOf('"', colon + 1);
+  if (q1 < 0) return "";
+  String value;
+  for (int i = q1 + 1; i < (int)body.length(); ++i) {
+    char c = body[i];
+    if (c == '\\' && i + 1 < (int)body.length()) {
+      value += body[++i];
+    } else if (c == '"') {
+      return value;
+    } else {
+      value += c;
+    }
+  }
+  return "";
+}
+
+static bool connect_sta_with_timeout(const String& ssid, const String& password, uint32_t timeout_ms = 12000) {
+  if (ssid.length() == 0) return false;
+  Serial.printf("[WIFI] Conectando a '%s'...\n", ssid.c_str());
+  WiFi.begin(ssid.c_str(), password.c_str());
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < timeout_ms) {
+    delay(300);
+    Serial.print(".");
+  }
+  Serial.println();
+  return WiFi.status() == WL_CONNECTED;
 }
 
 static esp_err_t index_handler(httpd_req_t* req) {
@@ -120,21 +174,130 @@ static esp_err_t health_handler(httpd_req_t* req) {
   send_cors_headers(req);
   httpd_resp_set_type(req, "application/json");
 
-  char json[256];
+  char json[384];
   snprintf(
       json,
       sizeof(json),
-      "{\"ok\":%s,\"psram\":%s,\"psram_bytes\":%u,\"sensor_pid\":\"0x%04x\","
-      "\"mode\":\"%s\",\"ip\":\"%s\",\"stream_url\":\"http://%s:81/stream\"}",
+      "{\"ok\":%s,\"device\":\"tria-cam\",\"psram\":%s,\"psram_bytes\":%u,\"sensor_pid\":\"0x%04x\","
+      "\"mode\":\"%s\",\"ip\":\"%s\",\"mdns\":\"%s.local\",\"ssid\":\"%s\",\"stream_url\":\"http://%s:81/stream\"}",
       camera_ready ? "true" : "false",
       psramFound() ? "true" : "false",
       (unsigned int)ESP.getPsramSize(),
       sensor_pid,
       active_mode.c_str(),
       active_ip.c_str(),
+      MDNS_HOST,
+      json_escape(active_ssid).c_str(),
       active_ip.c_str());
 
   return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t options_handler(httpd_req_t* req) {
+  send_cors_headers(req);
+  return httpd_resp_send(req, "", 0);
+}
+
+static esp_err_t wifi_scan_handler(httpd_req_t* req) {
+  send_cors_headers(req);
+  httpd_resp_set_type(req, "application/json");
+
+  int n = WiFi.scanNetworks(false, false);
+  String json = "{\"networks\":[";
+  bool first = true;
+  for (int i = 0; i < n; ++i) {
+    String ssid = WiFi.SSID(i);
+    if (ssid.length() == 0) continue;
+    // Evitar duplicados si hay múltiples repetidores con el mismo SSID
+    bool duplicate = false;
+    for (int j = 0; j < i; ++j) {
+      if (WiFi.SSID(j) == ssid) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
+
+    if (!first) json += ",";
+    first = false;
+    bool secure = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+    json += "{\"ssid\":\"" + json_escape(ssid) + "\",\"rssi\":" + String(WiFi.RSSI(i)) +
+            ",\"secure\":" + String(secure ? "true" : "false") + "}";
+  }
+  WiFi.scanDelete();
+  json += "]}";
+  return httpd_resp_send(req, json.c_str(), json.length());
+}
+
+static esp_err_t wifi_connect_handler(httpd_req_t* req) {
+  send_cors_headers(req);
+  httpd_resp_set_type(req, "application/json");
+
+  int total_len = req->content_len;
+  if (total_len <= 0 || total_len > 512) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Payload inválido\"}");
+  }
+
+  char buf[513] = {};
+  int received = httpd_req_recv(req, buf, total_len);
+  if (received <= 0) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"No se recibió cuerpo\"}");
+  }
+  buf[received] = '\0';
+  String body(buf);
+  String ssid = extract_json_field(body, "ssid");
+  String password = extract_json_field(body, "password");
+
+  if (ssid.length() == 0) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"El SSID es obligatorio\"}");
+  }
+
+  WiFi.mode(WIFI_AP_STA);
+  if (connect_sta_with_timeout(ssid, password, 12000)) {
+    wifi_prefs.begin("tria-wifi", false);
+    wifi_prefs.putString("ssid", ssid);
+    wifi_prefs.putString("pass", password);
+    wifi_prefs.end();
+
+    active_mode = "STA";
+    active_ssid = ssid;
+    active_ip = WiFi.localIP().toString();
+    MDNS.end();
+    MDNS.begin(MDNS_HOST);
+
+    String resp = "{\"ok\":true,\"mode\":\"STA\",\"ip\":\"" + active_ip +
+                  "\",\"mdns\":\"" + String(MDNS_HOST) + ".local\",\"ssid\":\"" +
+                  json_escape(ssid) + "\",\"stream_url\":\"http://" + active_ip + ":81/stream\"}";
+    return httpd_resp_send(req, resp.c_str(), resp.length());
+  }
+
+  WiFi.disconnect(false);
+  httpd_resp_set_status(req, "400 Bad Request");
+  return httpd_resp_sendstr(
+      req,
+      "{\"ok\":false,\"error\":\"No se pudo conectar. Verifica la contraseña y que sea red 2.4 GHz.\"}");
+}
+
+static esp_err_t wifi_reset_handler(httpd_req_t* req) {
+  send_cors_headers(req);
+  httpd_resp_set_type(req, "application/json");
+
+  wifi_prefs.begin("tria-wifi", false);
+  wifi_prefs.clear();
+  wifi_prefs.end();
+
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  active_mode = "AP";
+  active_ssid = AP_SSID;
+  active_ip = WiFi.softAPIP().toString();
+
+  String resp = "{\"ok\":true,\"mode\":\"AP\",\"ip\":\"" + active_ip + "\"}";
+  return httpd_resp_send(req, resp.c_str(), resp.length());
 }
 
 static esp_err_t capture_handler(httpd_req_t* req) {
@@ -281,53 +444,64 @@ static bool init_camera() {
 static void init_wifi() {
   WiFi.setSleep(false);
 
-  if (strlen(WIFI_SSID) > 0) {
-    Serial.printf("[WIFI] Conectando a '%s'...\n", WIFI_SSID);
+  wifi_prefs.begin("tria-wifi", true);
+  String saved_ssid = wifi_prefs.getString("ssid", "");
+  String saved_pass = wifi_prefs.getString("pass", "");
+  wifi_prefs.end();
+
+  if (saved_ssid.length() == 0 && strlen(WIFI_SSID) > 0) {
+    saved_ssid = String(WIFI_SSID);
+    saved_pass = String(WIFI_PASSWORD);
+  }
+
+  if (saved_ssid.length() > 0) {
     WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-    unsigned long start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 12000) {
-      delay(300);
-      Serial.print(".");
-    }
-    Serial.println();
-
-    if (WiFi.status() == WL_CONNECTED) {
+    if (connect_sta_with_timeout(saved_ssid, saved_pass, 12000)) {
       active_mode = "STA";
+      active_ssid = saved_ssid;
       active_ip = WiFi.localIP().toString();
       if (MDNS.begin(MDNS_HOST)) {
         Serial.printf("[WIFI] mDNS activo: http://%s.local/\n", MDNS_HOST);
       }
       return;
     }
-
-    Serial.println("[WIFI] No se pudo conectar al router; iniciando modo AP...");
+    Serial.println("[WIFI] No se pudo conectar al router guardado; iniciando modo AP...");
     WiFi.disconnect(true);
     delay(200);
   }
 
-  WiFi.mode(WIFI_AP);
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
   active_mode = "AP";
+  active_ssid = AP_SSID;
   active_ip = WiFi.softAPIP().toString();
-  Serial.printf("[WIFI] AP activo -> SSID: %s | Pass: %s\n", AP_SSID, AP_PASSWORD);
+  Serial.printf("[WIFI] AP activo -> SSID: %s | Pass: %s | IP: %s\n",
+                AP_SSID, AP_PASSWORD, active_ip.c_str());
 }
 
 static void start_http_servers() {
   httpd_config_t control_cfg = HTTPD_DEFAULT_CONFIG();
   control_cfg.server_port = 80;
   control_cfg.ctrl_port = 32768;
+  control_cfg.max_uri_handlers = 12;
 
   if (httpd_start(&control_httpd, &control_cfg) == ESP_OK) {
     httpd_uri_t index_uri = {"/", HTTP_GET, index_handler, nullptr};
     httpd_uri_t health_uri = {"/health", HTTP_GET, health_handler, nullptr};
     httpd_uri_t capture_uri = {"/capture", HTTP_GET, capture_handler, nullptr};
     httpd_uri_t led_uri = {"/led", HTTP_GET, led_handler, nullptr};
+    httpd_uri_t scan_uri = {"/wifi/scan", HTTP_GET, wifi_scan_handler, nullptr};
+    httpd_uri_t connect_uri = {"/wifi/connect", HTTP_POST, wifi_connect_handler, nullptr};
+    httpd_uri_t connect_opt_uri = {"/wifi/connect", HTTP_OPTIONS, options_handler, nullptr};
+    httpd_uri_t reset_uri = {"/wifi/reset", HTTP_POST, wifi_reset_handler, nullptr};
     httpd_register_uri_handler(control_httpd, &index_uri);
     httpd_register_uri_handler(control_httpd, &health_uri);
     httpd_register_uri_handler(control_httpd, &capture_uri);
     httpd_register_uri_handler(control_httpd, &led_uri);
+    httpd_register_uri_handler(control_httpd, &scan_uri);
+    httpd_register_uri_handler(control_httpd, &connect_uri);
+    httpd_register_uri_handler(control_httpd, &connect_opt_uri);
+    httpd_register_uri_handler(control_httpd, &reset_uri);
   }
 
   httpd_config_t stream_cfg = HTTPD_DEFAULT_CONFIG();
