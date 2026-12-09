@@ -19,7 +19,7 @@ function renderLogin(initialPath = '/login') {
 
 describe('Login', () => {
   beforeEach(() => {
-    useAuthStore.setState({ user: null });
+    useAuthStore.setState({ user: null, initialized: true });
   });
 
   it('muestra errores si los campos están vacíos', async () => {
@@ -29,7 +29,6 @@ describe('Login', () => {
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
 
     expect(screen.getByText('El correo es obligatorio')).toBeInTheDocument();
-    expect(screen.getByText('El usuario es obligatorio')).toBeInTheDocument();
     expect(screen.getByText('La contraseña es obligatoria')).toBeInTheDocument();
   });
 
@@ -38,7 +37,6 @@ describe('Login', () => {
     renderLogin();
 
     await user.type(screen.getByLabelText(/correo/i), 'correo-invalido');
-    await user.type(screen.getByLabelText(/usuario/i), 'jperez');
     await user.type(screen.getByLabelText('Contraseña'), 'secreto123');
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
 
@@ -61,12 +59,11 @@ describe('Login', () => {
     expect(passwordInput).toHaveAttribute('type', 'password');
   });
 
-  it('inicia sesión con datos válidos y redirige a /lineas', async () => {
+  it('inicia sesión con correo y contraseña válidos y redirige a /lineas', async () => {
     const user = userEvent.setup();
     renderLogin();
 
     await user.type(screen.getByLabelText(/correo/i), 'juan.perez@tria.mx');
-    await user.type(screen.getByLabelText(/usuario/i), 'jperez');
     await user.type(screen.getByLabelText('Contraseña'), '123456');
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
 

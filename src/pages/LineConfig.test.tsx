@@ -19,12 +19,62 @@ function renderLineConfig(lineId = '1') {
 describe('LineConfigPage', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    useAuthStore.setState({ user: MOCK_USER });
+    useAuthStore.setState({ user: MOCK_USER, initialized: true });
+  });
+
+  it('muestra selector visual de Red de Cámara (AP Directo vs Router)', async () => {
+    const user = userEvent.setup();
+    renderLineConfig('1');
+
+    const routerBtn = await screen.findByRole('button', {
+      name: /red local \/ router/i,
+    });
+    await user.click(routerBtn);
+
+    const ipInput = screen.getByLabelText(/ip de la cámara/i);
+    await user.type(ipInput, '192.168.1.50');
+    await user.click(screen.getByRole('button', { name: /guardar red de cámara/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/conexión de cámara guardada correctamente/i)
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('permite detectar cámara y abrir el asistente Wi-Fi de 3 clics en modo Router', async () => {
+    const user = userEvent.setup();
+    renderLineConfig('1');
+
+    const routerBtn = await screen.findByRole('button', {
+      name: /red local \/ router/i,
+    });
+    await user.click(routerBtn);
+
+    await user.click(
+      screen.getByRole('button', { name: /detectar cámara automáticamente/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText(/ip de la cámara/i)).toHaveValue('192.168.1.50');
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /configurar wi-fi de la cámara en 3 clics/i })
+    );
+    await user.click(
+      screen.getByRole('button', { name: /buscar redes wi-fi cercanas/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/se encontraron 2 redes 2\.4 ghz/i)).toBeInTheDocument();
+    });
   });
 
   it('valida velocidad nominal, costo, umbral de paro y traslape de turnos', async () => {
     const user = userEvent.setup();
     renderLineConfig('1');
+
+    const generalTab = await screen.findByRole('button', { name: /general y turnos/i });
+    await user.click(generalTab);
 
     const speedInput = await screen.findByLabelText(/velocidad nominal/i);
     const costInput = screen.getByLabelText(/costo por botella/i);
@@ -37,7 +87,6 @@ describe('LineConfigPage', () => {
     await user.clear(thresholdInput);
     await user.type(thresholdInput, '10.5');
 
-    // Agregar un turno que se traslapa con el matutino (07:00-15:00)
     await user.click(screen.getByRole('button', { name: /agregar turno/i }));
     const startInputs = screen.getAllByLabelText('Inicio');
     await user.clear(startInputs[1]);
@@ -63,6 +112,9 @@ describe('LineConfigPage', () => {
     const user = userEvent.setup();
     renderLineConfig('1');
 
+    const generalTab = await screen.findByRole('button', { name: /general y turnos/i });
+    await user.click(generalTab);
+
     const speedInput = await screen.findByLabelText(/velocidad nominal/i);
     await user.clear(speedInput);
     await user.type(speedInput, '135');
@@ -71,6 +123,21 @@ describe('LineConfigPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Cambios guardados')).toBeInTheDocument();
+    });
+  });
+
+  it('permite personalizar métricas visibles en la pestaña Personalización', async () => {
+    const user = userEvent.setup();
+    renderLineConfig('1');
+
+    const metricsTab = await screen.findByRole('button', { name: /personalización/i });
+    await user.click(metricsTab);
+
+    expect(screen.getByText(/oee general y desglose/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /guardar métricas/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Preferencias guardadas')).toBeInTheDocument();
     });
   });
 });

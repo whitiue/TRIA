@@ -3,7 +3,6 @@ import { expect, test, type Page } from '@playwright/test';
 async function loginAsMockOperator(page: Page) {
   await page.goto('/login');
   await page.getByLabel('Correo').fill('juan.perez@tria.mx');
-  await page.getByLabel('Usuario').fill('jperez');
   await page.getByLabel('Contraseña', { exact: true }).fill('operador2026');
   await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page).toHaveURL(/\/lineas$/);
@@ -61,6 +60,7 @@ test.describe('TRIA flujos principales', () => {
     await page.getByRole('link', { name: 'Configuración' }).click();
     await expect(page).toHaveURL(/\/lineas\/1\/configuracion$/);
 
+    await page.getByRole('button', { name: /general y turnos/i }).click();
     const costInput = page.getByLabel(/costo por botella/i);
     await costInput.fill('5.00');
     await page.getByRole('button', { name: 'Guardar' }).click();

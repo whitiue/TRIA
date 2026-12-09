@@ -7,9 +7,9 @@ import { useAlertsStore } from '../store/useAlertsStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { LineDetail } from './LineDetail';
 
-describe('LineDetail (alertas atendidas)', () => {
+describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
   beforeEach(() => {
-    useAuthStore.setState({ user: MOCK_USER });
+    useAuthStore.setState({ user: MOCK_USER, initialized: true });
     useAlertsStore.setState({
       alerts: [
         {
@@ -63,5 +63,41 @@ describe('LineDetail (alertas atendidas)', () => {
       );
       expect(stillVisible).toBe(false);
     });
+  });
+
+  it('oculta Modo Dev por defecto en Botellas y permite mostrarlo con el botón discreto', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={['/lineas/1']}>
+        <Routes>
+          <Route path="/lineas/:id" element={<LineDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/dataset & fotos/i)).not.toBeInTheDocument();
+
+    const devBtn = await screen.findByRole('button', { name: /modo dev/i });
+    await user.click(devBtn);
+
+    expect(screen.getByText(/dataset & fotos/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /entrenar/i })).toBeInTheDocument();
+    const evalBtn = screen.getByRole('button', { name: /examen/i });
+    await user.click(evalBtn);
+    expect(evalBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('no muestra el botón de Modo Dev en líneas 2 (Llantas) o 3 (Refrescos)', async () => {
+    render(
+      <MemoryRouter initialEntries={['/lineas/2']}>
+        <Routes>
+          <Route path="/lineas/:id" element={<LineDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await screen.findByRole('button', { name: /deshabilitado \/ apagado/i });
+    expect(screen.queryByRole('button', { name: /modo dev/i })).not.toBeInTheDocument();
   });
 });

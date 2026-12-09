@@ -45,3 +45,17 @@ def test_dataset_capture_folders_and_duplicate_guard(tmp_path) -> None:
     assert r3["saved"] is True
     assert r3["counts"]["sin_tapa"] == 1
     assert r3["counts"]["total"] == 3
+
+    # Split de examen (eval) independiente del de entrenamiento (train)
+    r_eval = manager.save_roi_image(img1, "good", split="eval")
+    assert r_eval["saved"] is True
+    assert r_eval["split"] == "eval"
+    assert manager.get_counts("eval")["good"] == 1
+    assert manager.get_counts("train")["good"] == 2
+    assert (tmp_path / "dataset" / "eval" / "good").exists()
+    assert (tmp_path / "dataset" / "train" / "good").exists()
+
+    # Reiniciar solo eval no borra train
+    manager.reset_dataset(split="eval")
+    assert manager.get_counts("eval")["total"] == 0
+    assert manager.get_counts("train")["total"] == 3
