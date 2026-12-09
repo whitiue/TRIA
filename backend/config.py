@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -13,6 +15,22 @@ load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "config.yaml"
+logger = logging.getLogger("tria.config")
+
+_EPHEMERAL_FALLBACK_SECRET = secrets.token_urlsafe(32)
+
+
+class AppConfig(BaseModel):
+    mode: Literal["desktop", "web"] = "desktop"
+    jwt_expire_minutes_web: int = Field(default=480, ge=5)
+    jwt_expire_minutes_desktop: int = Field(default=43200, ge=60)
+    default_admin_email: str = "admin@tria.mx"
+    default_admin_name: str = "Admin TRIA"
+
+
+class SyncConfig(BaseModel):
+    enabled: bool = False
+    provider: Literal["none", "supabase", "custom"] = "none"
 
 
 class CameraConfig(BaseModel):
@@ -96,6 +114,8 @@ class ServerConfig(BaseModel):
 
 
 class TriaConfig(BaseModel):
+    app: AppConfig = Field(default_factory=AppConfig)
+    sync: SyncConfig = Field(default_factory=SyncConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
     roi: RoiConfig = Field(default_factory=RoiConfig)
     presence_detector: PresenceDetectorConfig = Field(default_factory=PresenceDetectorConfig)
@@ -121,6 +141,17 @@ class TriaConfig(BaseModel):
     @property
     def cors_origins(self) -> list[str]:
         return self.server.cors_origins
+
+
+def get_auth_secret() -> str:
+    """Obtiene el secreto JWT desde .env/variables de entorno; nunca se persiste en config.yaml."""
+    env_secret = os.getenv("TRIA_AUTH_SECRET", "").strip()
+    if env_secret:
+        return env_secret
+    logger.warning(
+        "TRIA_AUTH_SECRET no configurado en .env; usando secreto efímero en memoria."
+    )
+    return _EPHEMERAL_FALLBACK_SECRET
 
 
 def get_config_path() -> Path:
@@ -158,6 +189,9 @@ def load_config(config_path: Path | None = None) -> TriaConfig:
     env_detector = os.getenv("TRIA_DETECTOR_TYPE", "").strip().lower()
     if env_detector in ("mock", "onnx"):
         cfg.detector.type = env_detector  # type: ignore[assignment]
+    env_mode = os.getenv("TRIA_APP_MODE", "").strip().lower()
+    if env_mode in ("desktop", "web"):
+        cfg.app.mode = env_mode  # type: ignore[assignment]
 
     return cfg
 

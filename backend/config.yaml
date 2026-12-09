@@ -1,6 +1,18 @@
+app:
+  # "desktop" (local-first, sesión persistente) | "web" (remoto, login obligatorio + permisos por línea)
+  mode: 'desktop'
+  jwt_expire_minutes_web: 480
+  jwt_expire_minutes_desktop: 43200
+  default_admin_email: 'admin@tria.mx'
+  default_admin_name: 'Admin TRIA'
+
+sync:
+  enabled: false
+  provider: 'none'
+
 camera:
-  stream_url: "http://192.168.4.1:81/stream"
-  health_url: ""
+  stream_url: 'http://192.168.4.1:81/stream'
+  health_url: ''
   timeout_seconds: 5.0
   reconnect_initial_delay_seconds: 1.0
   reconnect_max_delay_seconds: 10.0
@@ -31,33 +43,33 @@ presence_detector:
   # Desenfoque gaussiano (impar) para reducir ruido de cámara
   blur_kernel_size: 5
   # Ruta donde se persiste la imagen de referencia de fondo vacío
-  background_path: "data/background_ref.jpg"
+  background_path: 'data/background_ref.jpg'
 
 dataset:
-  base_dir: "dataset"
+  base_dir: 'dataset'
   categories:
-    good: "good"
-    mal_estado: "defect/mal_estado"
-    sin_tapa: "defect/sin_tapa"
-    poco_liquido: "defect/poco_liquido"
-    nulo_liquido: "defect/nulo_liquido"
+    good: 'good'
+    mal_estado: 'defect/mal_estado'
+    sin_tapa: 'defect/sin_tapa'
+    poco_liquido: 'defect/poco_liquido'
+    nulo_liquido: 'defect/nulo_liquido'
   # Diferencia mínima (MAD en escala de grises 0..255) para evitar fotos buenas idénticas
   min_variation_diff: 4.0
 
 detector:
   # "mock" o "onnx"
-  type: "mock"
-  onnx_model_path: "models/patchcore.onnx"
-  model_meta_path: "models/model_meta.json"
+  type: 'mock'
+  onnx_model_path: 'models/patchcore.onnx'
+  model_meta_path: 'models/model_meta.json'
   threshold: 0.5
   input_size: [224, 224]
   mock_defect_probability: 0.15
 
 storage:
-  database_path: "data/tria.db"
-  snapshots_dir: "data/snapshots"
+  database_path: 'data/tria.db'
+  snapshots_dir: 'data/snapshots'
   # Política de imágenes: "defects_only" | "defects_and_sample" | "all" | "none"
-  image_policy: "defects_only"
+  image_policy: 'defects_only'
   # Si image_policy == "defects_and_sample", guarda 1 de cada N botellas correctas
   good_sample_every_n: 20
   # Limpieza automática de imágenes con más de X días
@@ -66,15 +78,15 @@ storage:
   min_free_disk_mb: 1024
 
 line:
-  default_line_id: "1"
-  name: "Línea 1"
-  product: "Botella PET"
+  default_line_id: '1'
+  name: 'Línea 1'
+  product: 'Botella PET'
 
 server:
   cors_origins:
-    - "http://localhost:5173"
-    - "http://127.0.0.1:5173"
-    - "http://localhost:8080"
-    - "http://127.0.0.1:8080"
-    - "tauri://localhost"
-    - "http://tauri.localhost"
+    - 'http://localhost:5173'
+    - 'http://127.0.0.1:5173'
+    - 'http://localhost:8080'
+    - 'http://127.0.0.1:8080'
+    - 'tauri://localhost'
+    - 'http://tauri.localhost'
