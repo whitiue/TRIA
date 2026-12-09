@@ -1,26 +1,55 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import threading
 import time
 from contextlib import asynccontextmanager
-from typing import Iterator, Literal
+from pathlib import Path
+from typing import Iterator
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
-from backend.camera.dataset import DatasetCategory
+from backend.api import (
+    alerts_router,
+    auth_router,
+    config_router,
+    lines_router,
+    metrics_router,
+    stops_router,
+    ws_router,
+)
+from backend.api.lines import sync_pipeline_with_db
+from backend.api.ws import ws_manager
+from backend.camera.dataset import DatasetCategory, DatasetSplit
+from backend.camera.discovery import (
+    discover_tria_cameras,
+    provision_camera_wifi,
+    reset_camera_wifi,
+    scan_camera_wifi,
+)
 from backend.camera.pipeline import VisionPipeline
+from backend.camera.presence import PresenceResult
 from backend.camera.stream import check_camera_health
 from backend.config import (
     PresenceDetectorConfig,
     RoiConfig,
     get_settings,
+    resolve_project_path,
     save_config,
 )
+from backend.db.database import db_manager, get_db
+from backend.db.models import LineModel, UserModel
+from backend.db.repository import get_accessible_line_or_404, record_detected_bottle
+from backend.db.storage import cleanup_old_snapshots
+from backend.detector.model import DetectionResult
+from backend.security import require_dev_access, require_mode_access
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,6 +62,50 @@ MJPEG_CONTENT_TYPE = "multipart/x-mixed-replace;boundary=12345678900000000000098
 
 settings = get_settings()
 pipeline = VisionPipeline(settings)
+
+_counter_lock = threading.Lock()
+_good_bottle_counter = 0
+_pipeline_started_at = time.monotonic()
+
+
+def _on_bottle_detected(
+    line_id: str,
+    presence_result: PresenceResult,
+    _raw_frame: np.ndarray,
+    detection: DetectionResult,
+) -> None:
+    global _good_bottle_counter  # noqa: PLW0603
+    with _counter_lock:
+        if not detection.is_defect:
+            _good_bottle_counter += 1
+        good_idx = _good_bottle_counter
+
+    elapsed_seconds = int(max(0.0, time.monotonic() - _pipeline_started_at))
+    try:
+        with db_manager.session() as db:
+            bottle_out, alert_out = record_detected_bottle(
+                db,
+                line_id=line_id,
+                detection=detection,
+                roi_image=presence_result.roi_crop,
+                config=pipeline.config,
+                good_sequence_index=good_idx,
+                operation_seconds=elapsed_seconds,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Error persistiendo botella detectada en SQLite: %s", exc)
+        return
+
+    ws_manager.broadcast_threadsafe(
+        "bottle_detected", bottle_out.model_dump(), line_id=line_id
+    )
+    if alert_out is not None:
+        ws_manager.broadcast_threadsafe(
+            "alert_created", alert_out.model_dump(), line_id=line_id
+        )
+
+
+pipeline.register_detection_callback(_on_bottle_detected)
 
 
 def _render_status_placeholder(status_text: str, detail: str = "") -> bytes:
@@ -65,7 +138,19 @@ def _render_status_placeholder(status_text: str, detail: str = "") -> bytes:
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(fastapi_app: FastAPI):
+    current_settings = get_settings()
+    pipeline.config = current_settings
+    db_manager.init_db(current_settings)
+    cleanup_old_snapshots(
+        current_settings.storage.snapshots_dir,
+        current_settings.storage.retention_days,
+    )
+    ws_manager.set_loop(asyncio.get_running_loop())
+    with db_manager.session() as db:
+        sync_pipeline_with_db(db, pipeline)
+
+    fastapi_app.state.pipeline = pipeline
     pipeline.start()
     try:
         yield
@@ -75,8 +160,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="TRIA Local Vision Service",
-    version="0.2.0",
-    description="Servicio local de captura de cámara, detección de botellas y captura de dataset.",
+    version="0.3.0",
+    description="Servicio local-first de visión artificial, SQLite, auth y tiempo real.",
     lifespan=lifespan,
 )
 
@@ -87,6 +172,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth_router)
+app.include_router(lines_router)
+app.include_router(config_router)
+app.include_router(alerts_router)
+app.include_router(metrics_router)
+app.include_router(stops_router)
+app.include_router(ws_router)
 
 
 class CameraUrlUpdate(BaseModel):
@@ -104,6 +197,13 @@ class PresenceUpdateRequest(BaseModel):
 class AutoCaptureRequest(BaseModel):
     enabled: bool
     category: DatasetCategory = "good"
+    split: DatasetSplit = "train"
+
+
+class CameraWifiConnectRequest(BaseModel):
+    ssid: str = Field(min_length=1)
+    password: str = ""
+    host: str = "192.168.4.1"
 
 
 @app.get("/health")
@@ -112,44 +212,130 @@ def health() -> dict[str, str]:
 
 
 @app.get("/camera/status")
-def camera_status(probe_device: bool = Query(default=False)) -> dict:
+def camera_status(
+    probe_device: bool = Query(default=False),
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
     status = pipeline.reader.get_status()
     if probe_device:
         status["device_health"] = check_camera_health(
             stream_url=pipeline.reader.stream_url,
-            explicit_health_url=settings.camera.health_url,
-            timeout=settings.camera.timeout_seconds,
+            explicit_health_url=pipeline.config.camera.health_url,
+            timeout=pipeline.config.camera.timeout_seconds,
         )
     return status
 
 
 @app.put("/camera/url")
-def update_camera_url(body: CameraUrlUpdate) -> dict:
+def update_camera_url(
+    body: CameraUrlUpdate,
+    _user: UserModel | None = Depends(require_mode_access),
+    db: Session = Depends(get_db),
+) -> dict:
     new_url = body.stream_url.strip()
-    settings.camera.stream_url = new_url
-    save_config(settings)
+    pipeline.config.camera.stream_url = new_url
+    save_config(pipeline.config)
     pipeline.reader.update_stream_url(new_url)
+
+    default_line = db.get(LineModel, pipeline.config.line.default_line_id)
+    if default_line is not None:
+        default_line.camera_url = new_url
+        default_line.camera_mode = "ap" if "192.168.4.1" in new_url else "router"
+        db.commit()
+
     return {"ok": True, "stream_url": new_url}
 
 
 @app.post("/camera/background")
-def capture_background() -> dict:
+def capture_background(
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
     try:
         return pipeline.capture_background()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.get("/camera/discover")
+def discover_cameras(
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
+    return {"cameras": discover_tria_cameras()}
+
+
+@app.get("/camera/wifi/scan")
+def camera_wifi_scan(
+    host: str = Query(default="192.168.4.1"),
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
+    try:
+        return {"networks": scan_camera_wifi(host=host)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"No se pudo comunicar con la cámara ({host}) para escanear redes Wi-Fi: {exc}",
+        ) from exc
+
+
+@app.post("/camera/wifi/connect")
+def camera_wifi_connect(
+    body: CameraWifiConnectRequest,
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
+    try:
+        return provision_camera_wifi(
+            ssid=body.ssid.strip(),
+            password=body.password,
+            host=body.host,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"No se pudo enviar las credenciales a la cámara ({body.host}): {exc}",
+        ) from exc
+
+
+@app.post("/camera/wifi/reset")
+def camera_wifi_reset(
+    host: str = Query(default="192.168.4.1"),
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
+    try:
+        return reset_camera_wifi(host=host)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"No se pudo reiniciar el Wi-Fi de la cámara ({host}): {exc}",
+        ) from exc
+
+
 @app.get("/pipeline/status")
-def pipeline_status() -> dict:
+def pipeline_status(
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
     return pipeline.get_status()
 
 
+@app.get("/presence/config")
+def get_presence_config(
+    _user: UserModel | None = Depends(require_mode_access),
+) -> dict:
+    return {
+        "roi": pipeline.config.roi.model_dump(),
+        "presence_detector": pipeline.config.presence_detector.model_dump(),
+    }
+
+
 @app.put("/presence/config")
-def update_presence_config(body: PresenceUpdateRequest) -> dict:
+def update_presence_config(
+    body: PresenceUpdateRequest,
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
     if body.roi is not None:
-        settings.roi = body.roi
-    p_cfg: PresenceDetectorConfig = settings.presence_detector
+        pipeline.config.roi = body.roi
+    p_cfg: PresenceDetectorConfig = pipeline.config.presence_detector
     if body.sensitivity is not None:
         p_cfg.sensitivity = body.sensitivity
     if body.min_area_ratio is not None:
@@ -159,28 +345,33 @@ def update_presence_config(body: PresenceUpdateRequest) -> dict:
     if body.stability_max_motion_ratio is not None:
         p_cfg.stability_max_motion_ratio = body.stability_max_motion_ratio
 
-    save_config(settings)
-    pipeline.presence.update_config(roi=settings.roi, config=p_cfg)
+    save_config(pipeline.config)
+    pipeline.presence.update_config(roi=pipeline.config.roi, config=p_cfg)
     return {
         "ok": True,
-        "roi": settings.roi.model_dump(),
-        "presence_detector": settings.presence_detector.model_dump(),
+        "roi": pipeline.config.roi.model_dump(),
+        "presence_detector": pipeline.config.presence_detector.model_dump(),
     }
 
 
 @app.get("/dataset/counts")
-def dataset_counts() -> dict:
-    return pipeline.get_dataset_state()
+def dataset_counts(
+    split: DatasetSplit = Query(default="train"),
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
+    return pipeline.get_dataset_state(split=split)
 
 
 @app.post("/dataset/capture")
 def dataset_capture(
     category: DatasetCategory = Query(...),
+    split: DatasetSplit = Query(default="train"),
     allow_duplicate: bool = Query(default=False),
+    _user: UserModel | None = Depends(require_dev_access),
 ) -> dict:
     try:
         return pipeline.capture_dataset_sample(
-            category=category, allow_duplicate=allow_duplicate
+            category=category, allow_duplicate=allow_duplicate, split=split
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -189,28 +380,60 @@ def dataset_capture(
 
 
 @app.post("/dataset/auto-capture")
-def dataset_auto_capture(body: AutoCaptureRequest) -> dict:
-    return pipeline.set_auto_capture(enabled=body.enabled, category=body.category)
+def dataset_auto_capture(
+    body: AutoCaptureRequest,
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
+    return pipeline.set_auto_capture(
+        enabled=body.enabled, category=body.category, split=body.split
+    )
 
 
 @app.post("/dataset/reset")
-def dataset_reset() -> dict:
-    return pipeline.dataset.reset_dataset()
+def dataset_reset(
+    split: DatasetSplit = Query(default="train"),
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
+    return pipeline.dataset.reset_dataset(split=split)
+
+
+@app.get("/snapshots/{filename}")
+def get_snapshot(
+    filename: str,
+    _user: UserModel | None = Depends(require_mode_access),
+) -> FileResponse:
+    if Path(filename).name != filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Nombre de snapshot inválido.")
+    snapshots_root = resolve_project_path(pipeline.config.storage.snapshots_dir).resolve()
+    target = (snapshots_root / filename).resolve()
+    if target.parent != snapshots_root or not target.is_file():
+        raise HTTPException(status_code=404, detail="Snapshot no encontrado.")
+    return FileResponse(target, media_type="image/jpeg")
 
 
 @app.get("/lines/{line_id}/stream-url")
-def get_line_stream_url(line_id: str) -> dict[str, str | None]:
-    if line_id != settings.line.default_line_id:
+def get_line_stream_url(
+    line_id: str,
+    user: UserModel | None = Depends(require_mode_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str | None]:
+    line = get_accessible_line_or_404(db, line_id, user)
+    if not line.is_active or not line.camera_url:
         return {"lineId": line_id, "streamUrl": None}
     return {"lineId": line_id, "streamUrl": f"/lines/{line_id}/stream"}
 
 
 @app.get("/lines/{line_id}/stream")
-def proxy_line_stream(line_id: str) -> StreamingResponse:
-    if line_id != settings.line.default_line_id:
+def proxy_line_stream(
+    line_id: str,
+    user: UserModel | None = Depends(require_mode_access),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    line = get_accessible_line_or_404(db, line_id, user)
+    if not line.is_active or not line.camera_url:
         raise HTTPException(
-            status_code=404,
-            detail=f"La línea {line_id} no tiene cámara asignada.",
+            status_code=409,
+            detail=f"La cámara de la línea {line_id} está deshabilitada o sin URL.",
         )
 
     def _mjpeg_generator() -> Iterator[bytes]:
