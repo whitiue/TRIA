@@ -1,6 +1,6 @@
-import { addDays, endOfDay, format, setHours, setMinutes, startOfDay } from 'date-fns';
+import { format } from 'date-fns';
 import { env } from '../config/env';
-import { calculateStops, computeMetrics, parseTimeToMinutes } from '../lib/metrics';
+import { calculateStops, computeMetrics, resolvePresetRange } from '../lib/metrics';
 import {
   formatOperationTime,
   INITIAL_OPERATION_SECONDS,
@@ -26,16 +26,31 @@ import type {
   AlertsService,
   AuthService,
   ConfigService,
+  LineCameraUpdatePayload,
   LinesService,
   MetricsService,
   StopsService,
   StreamService,
+  SystemService,
 } from './types';
 
 const CONFIG_STORAGE_PREFIX = 'tria:line-config:';
 
 let alertsInitialized = false;
 let mockAlertsStore: Alert[] = [];
+let mockLinesStore: ProductionLine[] = MOCK_LINES.map((l) => ({
+  ...l,
+  isActive: l.id === '1',
+  cameraMode: 'ap',
+  cameraIp: l.id === '1' ? '192.168.4.1' : null,
+  cameraUrl:
+    l.id === '1'
+      ? env.cameraStreamUrl || 'mock://linea-botellas'
+      : l.id === '3'
+        ? 'mock://linea-refrescos'
+        : null,
+  status: l.id === '1' ? 'activa' : 'inactiva',
+}));
 let elapsedMockSeconds = INITIAL_OPERATION_SECONDS;
 let liveAlertCounter = 9000;
 const alertSubscribers = new Map<string, Set<(alert: Alert) => void>>();
@@ -63,9 +78,10 @@ function readConfigFromStorage(lineId: string): LineConfig | null {
 }
 
 export const mockAuthService: AuthService = {
-  async login(email: string, _username: string, _password: string): Promise<User> {
+  async login(email: string, _password: string): Promise<User> {
     return {
       ...MOCK_USER,
+      role: 'admin',
       email: email.trim() || MOCK_USER.email,
     };
   },
@@ -77,21 +93,76 @@ export const mockAuthService: AuthService = {
 
 export const mockLinesService: LinesService = {
   async getLines(): Promise<ProductionLine[]> {
-    return [...MOCK_LINES];
+    return mockLinesStore.map((l) => ({ ...l }));
   },
 
   async getLine(id: string): Promise<ProductionLine | null> {
-    return MOCK_LINES.find((line) => line.id === id) ?? null;
+    const found = mockLinesStore.find((line) => line.id === id);
+    return found ? { ...found } : null;
+  },
+
+  async toggleLineCamera(id: string, active?: boolean): Promise<ProductionLine[]> {
+    const target = mockLinesStore.find((l) => l.id === id);
+    if (!target) return mockLinesStore;
+    const nextActive = active ?? !target.isActive;
+    const targetUrl = target.cameraUrl?.trim().toLowerCase();
+
+    mockLinesStore = mockLinesStore.map((line) => {
+      if (line.id === id) {
+        return {
+          ...line,
+          isActive: nextActive,
+          status: nextActive ? 'activa' : 'inactiva',
+        };
+      }
+      if (
+        nextActive &&
+        targetUrl &&
+        line.isActive &&
+        line.cameraUrl?.trim().toLowerCase() === targetUrl
+      ) {
+        return { ...line, isActive: false, status: 'inactiva' };
+      }
+      return line;
+    });
+    return mockLinesStore.map((l) => ({ ...l }));
+  },
+
+  async updateLineCamera(
+    id: string,
+    payload: LineCameraUpdatePayload
+  ): Promise<ProductionLine> {
+    const resolvedUrl =
+      payload.cameraMode === 'ap'
+        ? payload.cameraUrl || 'http://192.168.4.1:81/stream'
+        : payload.cameraUrl ||
+          (payload.cameraIp ? `http://${payload.cameraIp}:81/stream` : null);
+
+    let updated: ProductionLine | null = null;
+    mockLinesStore = mockLinesStore.map((line) => {
+      if (line.id !== id) return line;
+      updated = {
+        ...line,
+        cameraMode: payload.cameraMode,
+        cameraIp:
+          payload.cameraIp ?? (payload.cameraMode === 'ap' ? '192.168.4.1' : null),
+        cameraUrl: resolvedUrl,
+      };
+      return updated;
+    });
+    if (!updated) throw new Error(`Línea ${id} no encontrada`);
+    return updated;
   },
 };
 
 export const mockStreamService: StreamService = {
   async getStreamUrl(lineId: string): Promise<string | null> {
+    const line = mockLinesStore.find((l) => l.id === lineId);
+    if (!line || !line.isActive) return null;
     if (lineId === '1') {
-      return env.cameraStreamUrl || 'mock://linea-botellas';
+      return env.cameraStreamUrl || line.cameraUrl || 'mock://linea-botellas';
     }
-    if (lineId === '3') return 'mock://linea-refrescos';
-    return null;
+    return line.cameraUrl ?? null;
   },
 };
 
@@ -136,7 +207,6 @@ export const mockAlertsService: AlertsService = {
   },
 
   subscribe(lineId: string, callback: (alert: Alert) => void): () => void {
-    // Solo se dispara cuando se detecta o simula una inconsistencia (sin intervalos aleatorios)
     const listeners = alertSubscribers.get(lineId) ?? new Set();
     listeners.add(callback);
     alertSubscribers.set(lineId, listeners);
@@ -177,51 +247,7 @@ export const mockMetricsService: MetricsService = {
   ): Promise<AnalysisRange> {
     const { referenceNow } = getMockProductionDataset();
     const config = await mockConfigService.getConfig(lineId);
-
-    if (preset === 'last_hour') {
-      const start = new Date(referenceNow.getTime() - 3600_000);
-      return {
-        preset,
-        start: start.toISOString(),
-        end: referenceNow.toISOString(),
-      };
-    }
-
-    if (preset === 'current_shift' && config && config.shifts.length > 0) {
-      const shift = config.shifts[0];
-      const startMin = parseTimeToMinutes(shift.startTime);
-      const endMin = parseTimeToMinutes(shift.endTime);
-      if (!Number.isNaN(startMin) && !Number.isNaN(endMin)) {
-        const start = setMinutes(
-          setHours(startOfDay(referenceNow), Math.floor(startMin / 60)),
-          startMin % 60
-        );
-        const crossesMidnight = endMin <= startMin;
-        const endBase = crossesMidnight
-          ? addDays(startOfDay(referenceNow), 1)
-          : startOfDay(referenceNow);
-        const end = setMinutes(setHours(endBase, Math.floor(endMin / 60)), endMin % 60);
-        return {
-          preset,
-          start: start.toISOString(),
-          end: end.toISOString(),
-        };
-      }
-    }
-
-    if (preset === 'today') {
-      return {
-        preset,
-        start: startOfDay(referenceNow).toISOString(),
-        end: endOfDay(referenceNow).toISOString(),
-      };
-    }
-
-    return {
-      preset,
-      start: startOfDay(referenceNow).toISOString(),
-      end: referenceNow.toISOString(),
-    };
+    return resolvePresetRange(preset, config, referenceNow);
   },
 
   async getMetrics(lineId: string, range: AnalysisRange): Promise<Metrics> {
@@ -253,5 +279,53 @@ export const mockStopsService: StopsService = {
       new Date(range.end),
       referenceNow
     );
+  },
+};
+
+export const mockSystemService: SystemService = {
+  async getPresenceConfig() {
+    return null;
+  },
+  async savePresenceConfig() {
+    return null;
+  },
+  async getStorageStatus() {
+    return null;
+  },
+  async cleanupStorage() {
+    return null;
+  },
+  async discoverCameras() {
+    return [
+      {
+        ip: '192.168.1.50',
+        host: 'tria-cam.local',
+        mode: 'STA',
+        ssid: 'Planta-WiFi',
+        mdns: 'tria-cam.local',
+        streamUrl: 'http://192.168.1.50:81/stream',
+        healthUrl: 'http://192.168.1.50/health',
+        ok: true,
+      },
+    ];
+  },
+  async scanCameraWifi() {
+    return [
+      { ssid: 'MiCasa-2.4G', rssi: -52, secure: true },
+      { ssid: 'Planta-Produccion', rssi: -64, secure: true },
+    ];
+  },
+  async provisionCameraWifi(ssid: string) {
+    return {
+      ok: true,
+      mode: 'STA',
+      ip: '192.168.1.50',
+      mdns: 'tria-cam.local',
+      ssid,
+      stream_url: 'http://192.168.1.50:81/stream',
+    };
+  },
+  async resetCameraWifi() {
+    return { ok: true };
   },
 };

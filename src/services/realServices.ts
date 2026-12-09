@@ -1,97 +1,398 @@
 import { env } from '../config/env';
+import { calculateStops, computeMetrics, resolvePresetRange } from '../lib/metrics';
+import type {
+  Alert,
+  AnalysisRange,
+  AnalysisRangePreset,
+  BottleRecord,
+  DiscoveredCamera,
+  LineConfig,
+  Metrics,
+  PresenceConfigPayload,
+  ProductionLine,
+  Stop,
+  StorageStatus,
+  User,
+  WifiConnectResult,
+  WifiNetworkInfo,
+} from '../types';
+import {
+  type AppMode,
+  clearAuthSession,
+  getAuthHeaders,
+  getAuthToken,
+  readStoredSession,
+  saveAuthSession,
+} from './authToken';
 import type {
   AlertsService,
   AuthService,
   ConfigService,
+  LineCameraUpdatePayload,
   LinesService,
   MetricsService,
   StopsService,
   StreamService,
+  SystemService,
 } from './types';
 
-function notImplemented(method: string): never {
-  throw new Error(`No implementado (${method}): conectar backend FastAPI/WebSocket.`);
+interface LoginApiResponse {
+  access_token: string;
+  token_type: string;
+  app_mode: AppMode;
+  user: User;
 }
 
-// TODO: Conectar con el backend local en Python + FastAPI (sidecar de Tauri)
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const authHeaders = getAuthHeaders();
+  for (const [k, v] of Object.entries(authHeaders)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(`${env.apiBaseUrl}${path}`, {
+    ...init,
+    headers,
+  });
+
+  if (response.status === 401) {
+    clearAuthSession();
+  }
+
+  if (!response.ok) {
+    let detail = `Error HTTP ${response.status}`;
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload?.detail) detail = payload.detail;
+    } catch {
+      // Sin cuerpo JSON
+    }
+    throw new Error(detail);
+  }
+
+  return (await response.json()) as T;
+}
+
+function withTokenQuery(url: string): string {
+  const token = getAuthToken();
+  if (!token) return url;
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}token=${encodeURIComponent(token)}`;
+}
+
+function normalizeAlertSnapshot(alert: Alert): Alert {
+  if (!alert.snapshotUrl) return alert;
+  if (alert.snapshotUrl.startsWith('http')) return alert;
+  return {
+    ...alert,
+    snapshotUrl: withTokenQuery(`${env.apiBaseUrl}${alert.snapshotUrl}`),
+  };
+}
+
 export const realAuthService: AuthService = {
-  async login() {
-    return notImplemented('AuthService.login');
+  async login(email: string, password: string): Promise<User> {
+    const data = await apiFetch<LoginApiResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    saveAuthSession(data.access_token, data.user, data.app_mode);
+    return data.user;
   },
-  async logout() {
-    return notImplemented('AuthService.logout');
+
+  async logout(): Promise<void> {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch {
+      // Cerrar sesión localmente incluso si el servidor no responde
+    } finally {
+      clearAuthSession();
+    }
+  },
+
+  async hydrateSession(): Promise<{ user: User | null; appMode: AppMode }> {
+    let appMode: AppMode = 'desktop';
+    try {
+      const modeRes = await apiFetch<{ app_mode: AppMode }>('/auth/mode');
+      appMode = modeRes.app_mode;
+    } catch {
+      // En modo desktop offline usamos el almacenamiento local si existe
+    }
+
+    const stored = readStoredSession();
+    if (!stored) {
+      return { user: null, appMode };
+    }
+
+    if (appMode === 'web' && stored.mode === 'desktop') {
+      // En web siempre exige sesión de navegador activa
+      clearAuthSession();
+      return { user: null, appMode };
+    }
+
+    try {
+      const user = await apiFetch<User>('/auth/me');
+      saveAuthSession(stored.token, user, appMode);
+      return { user, appMode };
+    } catch {
+      if (appMode === 'desktop' && stored.mode === 'desktop') {
+        return { user: stored.user, appMode };
+      }
+      clearAuthSession();
+      return { user: null, appMode };
+    }
   },
 };
 
-// TODO: Consultar líneas configuradas desde FastAPI / SQLite local
 export const realLinesService: LinesService = {
-  async getLines() {
-    return notImplemented('LinesService.getLines');
+  async getLines(): Promise<ProductionLine[]> {
+    return apiFetch<ProductionLine[]>('/lines');
   },
-  async getLine() {
-    return notImplemented('LinesService.getLine');
+
+  async getLine(id: string): Promise<ProductionLine | null> {
+    try {
+      return await apiFetch<ProductionLine>(`/lines/${encodeURIComponent(id)}`);
+    } catch {
+      return null;
+    }
+  },
+
+  async toggleLineCamera(id: string, active?: boolean): Promise<ProductionLine[]> {
+    return apiFetch<ProductionLine[]>(`/lines/${encodeURIComponent(id)}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify(active === undefined ? {} : { active }),
+    });
+  },
+
+  async updateLineCamera(
+    id: string,
+    payload: LineCameraUpdatePayload
+  ): Promise<ProductionLine> {
+    return apiFetch<ProductionLine>(`/lines/${encodeURIComponent(id)}/camera`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
   },
 };
 
-// Obtener endpoint de video MJPEG desde la URL directa o el backend FastAPI
 export const realStreamService: StreamService = {
-  async getStreamUrl(lineId: string) {
-    if (lineId === '1' && env.cameraStreamUrl) {
-      return env.cameraStreamUrl;
-    }
-
-    const response = await fetch(
-      `${env.apiBaseUrl}/lines/${encodeURIComponent(lineId)}/stream-url`
+  async getStreamUrl(lineId: string): Promise<string | null> {
+    const data = await apiFetch<{ streamUrl?: string | null }>(
+      `/lines/${encodeURIComponent(lineId)}/stream-url`
     );
-    if (!response.ok) {
-      throw new Error(`Error al obtener stream (${response.status})`);
-    }
-
-    const data = (await response.json()) as { streamUrl?: string | null };
     if (!data.streamUrl) return null;
 
-    return data.streamUrl.startsWith('/')
+    const fullUrl = data.streamUrl.startsWith('/')
       ? `${env.apiBaseUrl}${data.streamUrl}`
       : data.streamUrl;
+
+    return withTokenQuery(fullUrl);
   },
 };
 
-// TODO: Consultar historial en SQLite, marcar atención (PATCH /alerts/:id/attend) y suscribirse vía WebSocket
 export const realAlertsService: AlertsService = {
-  async getAlerts() {
-    return notImplemented('AlertsService.getAlerts');
+  async getAlerts(lineId?: string): Promise<Alert[]> {
+    const query = lineId ? `?line_id=${encodeURIComponent(lineId)}` : '';
+    const items = await apiFetch<Alert[]>(`/alerts${query}`);
+    return items.map(normalizeAlertSnapshot);
   },
-  async markAsAttended() {
-    return notImplemented('AlertsService.markAsAttended');
+
+  async markAsAttended(alertId: string): Promise<Alert> {
+    const updated = await apiFetch<Alert>(
+      `/alerts/${encodeURIComponent(alertId)}/attend`,
+      { method: 'PATCH' }
+    );
+    return normalizeAlertSnapshot(updated);
   },
-  subscribe() {
-    return notImplemented('AlertsService.subscribe');
+
+  async simulateAlert(lineId: string): Promise<Alert> {
+    const created = await apiFetch<Alert>(
+      `/alerts/simulate?line_id=${encodeURIComponent(lineId)}`,
+      { method: 'POST' }
+    );
+    return normalizeAlertSnapshot(created);
+  },
+
+  subscribe(lineId: string, callback: (alert: Alert) => void): () => void {
+    let closed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+
+    const connect = () => {
+      if (closed) return;
+      const baseWs = `${env.wsBaseUrl}/ws?line_id=${encodeURIComponent(lineId)}`;
+      const token = getAuthToken();
+      const wsUrl = token ? `${baseWs}&token=${encodeURIComponent(token)}` : baseWs;
+
+      socket = new WebSocket(wsUrl);
+      socket.onopen = () => {
+        attempt = 0;
+      };
+      socket.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data) as {
+            type?: string;
+            data?: Alert;
+          };
+          if (msg.type === 'alert_created' && msg.data) {
+            callback(normalizeAlertSnapshot(msg.data));
+          }
+        } catch {
+          // Ignorar payloads malformados
+        }
+      };
+      socket.onclose = () => {
+        if (closed) return;
+        const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt++));
+        reconnectTimer = window.setTimeout(connect, delayMs);
+      };
+    };
+
+    connect();
+
+    return () => {
+      closed = true;
+      window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
   },
 };
 
-// TODO: Persistir y consultar configuración de línea en SQLite vía FastAPI (GET/PUT /lines/:id/config)
 export const realConfigService: ConfigService = {
-  async getConfig() {
-    return notImplemented('ConfigService.getConfig');
+  async getConfig(lineId: string): Promise<LineConfig | null> {
+    return apiFetch<LineConfig | null>(`/lines/${encodeURIComponent(lineId)}/config`);
   },
-  async saveConfig() {
-    return notImplemented('ConfigService.saveConfig');
+
+  async saveConfig(config: LineConfig): Promise<LineConfig> {
+    return apiFetch<LineConfig>(`/lines/${encodeURIComponent(config.lineId)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
   },
 };
 
-// TODO: Consultar registros de botellas desde SQLite (GET /lines/:id/bottles) y calcular o recibir métricas
 export const realMetricsService: MetricsService = {
-  async getPresetRange() {
-    return notImplemented('MetricsService.getPresetRange');
+  async getPresetRange(
+    preset: AnalysisRangePreset,
+    lineId: string
+  ): Promise<AnalysisRange> {
+    const config = await realConfigService.getConfig(lineId);
+    return resolvePresetRange(preset, config, new Date());
   },
-  async getMetrics() {
-    return notImplemented('MetricsService.getMetrics');
+
+  async getMetrics(lineId: string, range: AnalysisRange): Promise<Metrics> {
+    const params = new URLSearchParams({
+      start: range.start,
+      end: range.end,
+    });
+    const [records, alerts, config] = await Promise.all([
+      apiFetch<BottleRecord[]>(
+        `/lines/${encodeURIComponent(lineId)}/bottles?${params.toString()}`
+      ),
+      realAlertsService.getAlerts(lineId),
+      realConfigService.getConfig(lineId),
+    ]);
+
+    return computeMetrics({
+      records,
+      alerts,
+      config,
+      range,
+      now: new Date(),
+    });
   },
 };
 
-// TODO: Consultar paros detectados desde SQLite / backend FastAPI (GET /lines/:id/stops)
 export const realStopsService: StopsService = {
-  async getStops() {
-    return notImplemented('StopsService.getStops');
+  async getStops(lineId: string, range: AnalysisRange): Promise<Stop[]> {
+    const params = new URLSearchParams({
+      start: range.start,
+      end: range.end,
+    });
+    const [records, config] = await Promise.all([
+      apiFetch<BottleRecord[]>(
+        `/lines/${encodeURIComponent(lineId)}/bottles?${params.toString()}`
+      ),
+      realConfigService.getConfig(lineId),
+    ]);
+
+    return calculateStops(
+      records,
+      config,
+      new Date(range.start),
+      new Date(range.end),
+      new Date()
+    );
+  },
+};
+
+export const realSystemService: SystemService = {
+  async getPresenceConfig(): Promise<PresenceConfigPayload | null> {
+    try {
+      return await apiFetch<PresenceConfigPayload>('/presence/config');
+    } catch {
+      return null;
+    }
+  },
+
+  async savePresenceConfig(
+    payload: Partial<PresenceConfigPayload>
+  ): Promise<PresenceConfigPayload | null> {
+    const body: Record<string, unknown> = {};
+    if (payload.roi) body.roi = payload.roi;
+    if (payload.presence_detector) {
+      Object.assign(body, payload.presence_detector);
+    }
+    return apiFetch<PresenceConfigPayload>('/presence/config', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  async getStorageStatus(): Promise<StorageStatus | null> {
+    try {
+      return await apiFetch<StorageStatus>('/storage/status');
+    } catch {
+      return null;
+    }
+  },
+
+  async cleanupStorage(): Promise<{ deleted: number; freed_bytes: number } | null> {
+    return apiFetch<{ deleted: number; freed_bytes: number }>('/storage/cleanup', {
+      method: 'POST',
+    });
+  },
+
+  async discoverCameras(): Promise<DiscoveredCamera[]> {
+    const res = await apiFetch<{ cameras: DiscoveredCamera[] }>('/camera/discover');
+    return res.cameras ?? [];
+  },
+
+  async scanCameraWifi(host = '192.168.4.1'): Promise<WifiNetworkInfo[]> {
+    const res = await apiFetch<{ networks: WifiNetworkInfo[] }>(
+      `/camera/wifi/scan?host=${encodeURIComponent(host)}`
+    );
+    return res.networks ?? [];
+  },
+
+  async provisionCameraWifi(
+    ssid: string,
+    password: string,
+    host = '192.168.4.1'
+  ): Promise<WifiConnectResult> {
+    return apiFetch<WifiConnectResult>('/camera/wifi/connect', {
+      method: 'POST',
+      body: JSON.stringify({ ssid, password, host }),
+    });
+  },
+
+  async resetCameraWifi(host = '192.168.4.1'): Promise<{ ok: boolean }> {
+    return apiFetch<{ ok: boolean }>(
+      `/camera/wifi/reset?host=${encodeURIComponent(host)}`,
+      { method: 'POST' }
+    );
   },
 };

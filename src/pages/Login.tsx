@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/Logo';
@@ -8,8 +8,8 @@ import { useAuthStore } from '../store/useAuthStore';
 
 interface FormErrors {
   email?: string;
-  username?: string;
   password?: string;
+  submit?: string;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -20,7 +20,6 @@ export function Login() {
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
-  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -33,16 +32,11 @@ export function Login() {
   const validate = (): FormErrors => {
     const nextErrors: FormErrors = {};
     const trimmedEmail = email.trim();
-    const trimmedUser = username.trim();
 
     if (!trimmedEmail) {
       nextErrors.email = 'El correo es obligatorio';
     } else if (!EMAIL_REGEX.test(trimmedEmail)) {
       nextErrors.email = 'Ingresa un correo electrónico válido';
-    }
-
-    if (!trimmedUser) {
-      nextErrors.username = 'El usuario es obligatorio';
     }
 
     if (!password.trim()) {
@@ -63,8 +57,11 @@ export function Login() {
 
     setSubmitting(true);
     try {
-      await login(email.trim(), username.trim(), password);
+      await login(email.trim(), password);
       navigate('/lineas', { replace: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
+      setErrors({ submit: message });
     } finally {
       setSubmitting(false);
     }
@@ -104,8 +101,13 @@ export function Login() {
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  if (errors.email)
-                    setErrors((prev) => ({ ...prev, email: undefined }));
+                  if (errors.email || errors.submit) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      email: undefined,
+                      submit: undefined,
+                    }));
+                  }
                 }}
                 placeholder="nombre@empresa.com"
                 className="w-full rounded-xl bg-slate-950/40 border border-white/15 focus:border-tria-logo-blue focus:ring-2 focus:ring-tria-logo-blue/30 py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-white/35 focus:outline-none transition-all"
@@ -114,37 +116,6 @@ export function Login() {
             {errors.email && (
               <p className="text-red-400 text-xs mt-1.5" role="alert">
                 {errors.email}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="username"
-              className="block text-xs font-semibold uppercase tracking-wider text-sky-200/80 mb-1.5"
-            >
-              Usuario
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-sky-200/55 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="username"
-                type="text"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  if (errors.username) {
-                    setErrors((prev) => ({ ...prev, username: undefined }));
-                  }
-                }}
-                placeholder="Ingresa tu usuario"
-                className="w-full rounded-xl bg-slate-950/40 border border-white/15 focus:border-tria-logo-blue focus:ring-2 focus:ring-tria-logo-blue/30 py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-white/35 focus:outline-none transition-all"
-              />
-            </div>
-            {errors.username && (
-              <p className="text-red-400 text-xs mt-1.5" role="alert">
-                {errors.username}
               </p>
             )}
           </div>
@@ -165,8 +136,12 @@ export function Login() {
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
-                  if (errors.password) {
-                    setErrors((prev) => ({ ...prev, password: undefined }));
+                  if (errors.password || errors.submit) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      password: undefined,
+                      submit: undefined,
+                    }));
                   }
                 }}
                 placeholder="••••••••"
@@ -191,6 +166,15 @@ export function Login() {
               </p>
             )}
           </div>
+
+          {errors.submit && (
+            <div
+              role="alert"
+              className="rounded-xl bg-red-500/15 border border-red-400/30 px-3.5 py-2.5 text-xs text-red-200 text-center"
+            >
+              {errors.submit}
+            </div>
+          )}
 
           <div className="pt-3 flex justify-center">
             <button

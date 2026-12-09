@@ -24,17 +24,27 @@ export interface Alert {
   snapshotUrl?: string;
 }
 
+export type CameraMode = 'ap' | 'router';
+export type UserRole = 'admin' | 'supervisor' | 'operator';
+
 export interface ProductionLine {
   id: string;
   name: string;
   product: string;
   status: 'activa' | 'inactiva';
+  isActive?: boolean;
+  cameraMode?: CameraMode;
+  cameraIp?: string | null;
+  cameraUrl?: string | null;
+  cameraHealthUrl?: string | null;
+  ownerId?: string | null;
 }
 
 export interface User {
   id: string;
   name: string;
   email: string;
+  role?: UserRole;
 }
 
 export interface Shift {
@@ -45,6 +55,24 @@ export interface Shift {
   days: number[]; // 0 (Dom) - 6 (Sáb)
 }
 
+export interface EnabledMetricsConfig {
+  oee: boolean;
+  quality: boolean;
+  waste: boolean;
+  capacity: boolean;
+  stops: boolean;
+  times: boolean;
+}
+
+export const DEFAULT_ENABLED_METRICS: EnabledMetricsConfig = {
+  oee: true,
+  quality: true,
+  waste: true,
+  capacity: true,
+  stops: true,
+  times: true,
+};
+
 export interface LineConfig {
   lineId: string;
   nominalSpeedPerMin: number;
@@ -52,6 +80,57 @@ export interface LineConfig {
   currency: 'MXN';
   shifts: Shift[];
   stopThresholdSeconds: number;
+  enabledMetrics?: EnabledMetricsConfig;
+}
+
+export interface StorageStatus {
+  freeMb: number;
+  totalMb: number;
+  minFreeDiskMb: number;
+  lowDiskSpace: boolean;
+  retentionDays: number;
+  imagePolicy: string;
+}
+
+export interface PresenceConfigPayload {
+  roi: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  presence_detector: {
+    sensitivity: number;
+    min_area_ratio: number;
+    stability_seconds: number;
+    stability_max_motion_ratio: number;
+  };
+}
+
+export interface DiscoveredCamera {
+  ip: string;
+  host: string;
+  mode: string;
+  ssid: string;
+  mdns: string;
+  streamUrl: string;
+  healthUrl: string;
+  ok: boolean;
+}
+
+export interface WifiNetworkInfo {
+  ssid: string;
+  rssi: number;
+  secure: boolean;
+}
+
+export interface WifiConnectResult {
+  ok: boolean;
+  mode?: string;
+  ip?: string;
+  mdns?: string;
+  ssid?: string;
+  stream_url?: string;
 }
 
 export interface Stop {

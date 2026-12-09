@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Alerts } from './pages/Alerts';
@@ -6,8 +7,24 @@ import { LineConfigPage } from './pages/LineConfig';
 import { LineDetail } from './pages/LineDetail';
 import { Lines } from './pages/Lines';
 import { Login } from './pages/Login';
+import { useAuthStore } from './store/useAuthStore';
 
 export default function App() {
+  const initialized = useAuthStore((s) => s.initialized);
+  const hydrateSession = useAuthStore((s) => s.hydrateSession);
+
+  useEffect(() => {
+    void hydrateSession();
+  }, [hydrateSession]);
+
+  if (!initialized) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sky-200/80 text-sm">
+        Verificando sesión...
+      </div>
+    );
+  }
+
   return (
     <BrowserRouter>
       <Routes>
