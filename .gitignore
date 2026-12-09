@@ -10,6 +10,7 @@ test-results
 !.env.example
 *.local
 .DS_Store
+proyecto.md
 
 # Python / TRIA backend
 __pycache__/
