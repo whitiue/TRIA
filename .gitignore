@@ -10,9 +10,8 @@ test-results
 !.env.example
 *.local
 .DS_Store
-proyecto.md
-FASE_2_PLAN.md
-fase3.md
+*.md
+!README.md
 
 # Python / TRIA backend
 __pycache__/
@@ -33,3 +32,8 @@ models/*.bin
 *.sqlite3
 data/
 logs/
+
+# Impeccable / Agent skills & hooks
+.agent/
+.agents/
+.impeccable/
