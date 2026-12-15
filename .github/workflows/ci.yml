@@ -44,7 +44,6 @@ jobs:
   quality-debian:
     name: Calidad y pruebas (Debian Bookworm / Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    if: runner.os == 'Linux'
     container:
       image: node:${{ matrix.node-version }}-bookworm
     strategy:
@@ -127,7 +126,6 @@ jobs:
     name: Playwright E2E (Debian Bookworm)
     needs: [quality-and-tests, quality-debian]
     runs-on: ubuntu-latest
-    if: runner.os == 'Linux'
     container:
       image: node:24-bookworm
 
@@ -167,7 +165,6 @@ jobs:
     name: Docker build, test y E2E (Linux)
     needs: [quality-and-tests, quality-debian]
     runs-on: ubuntu-latest
-    if: runner.os == 'Linux'
 
     steps:
       - name: Descargar repositorio
@@ -202,6 +199,8 @@ jobs:
           exit 1
 
       - name: Instalar navegadores de Playwright
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:8080
         run: npx playwright install --with-deps
 
       - name: Ejecutar Playwright contra la imagen Docker
