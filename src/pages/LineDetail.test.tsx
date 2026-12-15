@@ -77,11 +77,15 @@ describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
     );
 
     expect(screen.queryByText(/dataset & fotos/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/resultados del modelo \(examen\)/i)
+    ).not.toBeInTheDocument();
 
     const devBtn = await screen.findByRole('button', { name: /modo dev/i });
     await user.click(devBtn);
 
     expect(screen.getByText(/dataset & fotos/i)).toBeInTheDocument();
+    expect(screen.getByText(/resultados del modelo \(examen\)/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /entrenar/i })).toBeInTheDocument();
     const evalBtn = screen.getByRole('button', { name: /examen/i });
     await user.click(evalBtn);
