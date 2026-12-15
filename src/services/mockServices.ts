@@ -328,4 +328,7 @@ export const mockSystemService: SystemService = {
   async resetCameraWifi() {
     return { ok: true };
   },
+  async getDetectorMeta() {
+    return null;
+  },
 };

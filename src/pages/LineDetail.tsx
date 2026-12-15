@@ -15,6 +15,7 @@ import alertaSound from '../assets/alerta.mp3';
 import { AlertItem } from '../components/AlertItem';
 import { DatasetCapturePanel } from '../components/DatasetCapturePanel';
 import { Header } from '../components/Header';
+import { ModelEvalPanel } from '../components/ModelEvalPanel';
 import { Panel } from '../components/Panel';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { alertsService, linesService, streamService } from '../services';
@@ -333,6 +334,13 @@ export function LineDetail() {
             </div>
           </Panel>
         </div>
+
+        {/* Resultados reales del modelo ONNX (solo visible en Modo Dev) */}
+        {showDevTools && (
+          <div className="max-w-[1600px] mx-auto mt-5">
+            <ModelEvalPanel />
+          </div>
+        )}
 
         {/* Acceso discreto y aislado a Modo Dev solo en Botellas */}
         {isBottlesLine && (

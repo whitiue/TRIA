@@ -213,3 +213,92 @@ export interface Metrics {
   };
   missingConfig: MissingConfigFlags;
 }
+
+export type DatasetCategoryKey =
+  'good' | 'mal_estado' | 'sin_tapa' | 'sin_sello' | 'poco_liquido' | 'nulo_liquido';
+
+export interface DatasetSplitCounts {
+  good: number;
+  mal_estado: number;
+  sin_tapa: number;
+  sin_sello: number;
+  poco_liquido: number;
+  nulo_liquido: number;
+  total: number;
+  [key: string]: number;
+}
+
+export interface ModelEvalCategoryMetric {
+  key: string;
+  label: string;
+  count: number;
+  detected_as_defect: number;
+  classified_exact: number;
+  recall_anomaly: number | null;
+  recall_exact: number | null;
+  score_min: number | null;
+  score_mean: number | null;
+  score_max: number | null;
+  missing_eval: boolean;
+}
+
+export interface ModelConfusionMatrix {
+  row_labels: string[];
+  row_display_labels: string[];
+  col_labels: string[];
+  col_display_labels: string[];
+  matrix: number[][];
+}
+
+export interface ModelMetadataPayload {
+  trained_at: string;
+  profile: string;
+  device_used: string;
+  classes: string[];
+  all_categories?: string[];
+  class_labels?: Record<string, string>;
+  input_size: [number, number];
+  suggested_threshold: number;
+  calibrated_threshold: number | null;
+  threshold_source?: string;
+  decision_strategy?: string;
+  train_counts: Record<string, number>;
+  eval_counts: Record<string, number>;
+  dataset_warnings?: string[];
+  eval_metrics?: {
+    good_eval?: {
+      total: number;
+      false_positives: number;
+      false_positive_rate: number | null;
+      score_min: number | null;
+      score_mean: number | null;
+      score_max: number | null;
+    };
+    by_category?: Record<string, ModelEvalCategoryMetric>;
+    confusion_matrix?: ModelConfusionMatrix;
+    overall?: {
+      eval_total: number;
+      anomaly_accuracy: number | null;
+      anomaly_recall_defects: number | null;
+      classification_accuracy: number | null;
+      macro_recall_defect: number | null;
+      false_positive_rate: number | null;
+    };
+  };
+}
+
+export interface DetectorMetaResponse {
+  available: boolean;
+  detector_type: 'mock' | 'onnx';
+  active_profile: string;
+  threshold: number;
+  decision_strategy: string;
+  onnx_model_exists: boolean;
+  classifier_model_exists: boolean;
+  meta_path: string;
+  dataset_counts: {
+    train: DatasetSplitCounts;
+    eval: DatasetSplitCounts;
+  };
+  meta: ModelMetadataPayload | null;
+}

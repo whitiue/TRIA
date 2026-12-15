@@ -3,6 +3,7 @@ import type {
   AnalysisRange,
   AnalysisRangePreset,
   CameraMode,
+  DetectorMetaResponse,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -79,4 +80,5 @@ export interface SystemService {
     host?: string
   ): Promise<WifiConnectResult>;
   resetCameraWifi(host?: string): Promise<{ ok: boolean }>;
+  getDetectorMeta(): Promise<DetectorMetaResponse | null>;
 }

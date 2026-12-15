@@ -5,6 +5,7 @@ import type {
   AnalysisRange,
   AnalysisRangePreset,
   BottleRecord,
+  DetectorMetaResponse,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -394,5 +395,13 @@ export const realSystemService: SystemService = {
       `/camera/wifi/reset?host=${encodeURIComponent(host)}`,
       { method: 'POST' }
     );
+  },
+
+  async getDetectorMeta(): Promise<DetectorMetaResponse | null> {
+    try {
+      return await apiFetch<DetectorMetaResponse>('/detector/meta');
+    } catch {
+      return null;
+    }
   },
 };
