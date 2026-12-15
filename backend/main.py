@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -141,6 +142,7 @@ def _render_status_placeholder(status_text: str, detail: str = "") -> bytes:
 async def lifespan(fastapi_app: FastAPI):
     current_settings = get_settings()
     pipeline.config = current_settings
+    pipeline.reload_detector()
     db_manager.init_db(current_settings)
     cleanup_old_snapshots(
         current_settings.storage.snapshots_dir,
@@ -395,6 +397,41 @@ def dataset_reset(
     _user: UserModel | None = Depends(require_dev_access),
 ) -> dict:
     return pipeline.dataset.reset_dataset(split=split)
+
+
+@app.get("/detector/meta")
+def get_detector_meta(
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
+    det_cfg = pipeline.config.detector
+    onnx_raw, clf_raw, meta_raw = det_cfg.resolve_profile_paths()
+    onnx_path = resolve_project_path(onnx_raw)
+    clf_path = resolve_project_path(clf_raw)
+    meta_path = resolve_project_path(meta_raw)
+
+    meta_payload: dict | None = None
+    if meta_path.is_file():
+        try:
+            with meta_path.open("r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                meta_payload = loaded
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Error leyendo %s: %s", meta_path, exc)
+
+    active_threshold = getattr(pipeline.detector, "threshold", det_cfg.threshold)
+    return {
+        "available": meta_payload is not None,
+        "detector_type": det_cfg.type,
+        "active_profile": det_cfg.active_profile,
+        "threshold": float(active_threshold),
+        "decision_strategy": det_cfg.decision_strategy,
+        "onnx_model_exists": onnx_path.is_file(),
+        "classifier_model_exists": clf_path.is_file(),
+        "meta_path": str(meta_raw),
+        "dataset_counts": pipeline.dataset.get_all_counts(),
+        "meta": meta_payload,
+    }
 
 
 @app.get("/snapshots/{filename}")
