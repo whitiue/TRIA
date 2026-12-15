@@ -58,6 +58,7 @@ class BottlePresenceDetector:
         self._empty_streak: int = 0
         self._stable_since: float | None = None
         self._triggered_current_bottle: bool = False
+        self._swap_motion_streak: int = 0
 
         self._load_background_if_exists()
 
@@ -78,7 +79,13 @@ class BottlePresenceDetector:
                 self._prev_roi_gray = None
                 self._reset_bottle_state_locked()
             if config is not None:
+                bg_changed = config.background_path != self._cfg.background_path
                 self._cfg = config
+                if bg_changed:
+                    self._bg_gray = None
+                    self._prev_roi_gray = None
+                    self._reset_bottle_state_locked()
+                    self._load_background_if_exists()
 
     def _load_background_if_exists(self) -> None:
         bg_path = resolve_project_path(self._cfg.background_path)
@@ -110,6 +117,7 @@ class BottlePresenceDetector:
         self._empty_streak = 0
         self._stable_since = None
         self._triggered_current_bottle = False
+        self._swap_motion_streak = 0
 
     def set_background(self, frame: np.ndarray, save_to_disk: bool = True) -> tuple[int, int, int, int]:
         """Guarda el frame actual (recortado a la ROI) como referencia de fondo vacío."""
@@ -214,20 +222,32 @@ class BottlePresenceDetector:
             is_stable = motion_ratio <= self._cfg.stability_max_motion_ratio
 
             if self._triggered_current_bottle:
-                self._state = "CAPTURED"
-                return PresenceResult(
-                    state="CAPTURED",
-                    triggered=False,
-                    has_bottle=True,
-                    is_centered=is_centered,
-                    is_stable=is_stable,
-                    foreground_ratio=fg_ratio,
-                    motion_ratio=motion_ratio,
-                    centroid=centroid,
-                    roi_box=(x1, y1, x2, y2),
-                    roi_crop=roi_crop,
-                    timestamp=ts,
-                )
+                swap_threshold = max(0.14, self._cfg.stability_max_motion_ratio * 4.0)
+                if motion_ratio >= swap_threshold:
+                    self._swap_motion_streak += 1
+                else:
+                    self._swap_motion_streak = 0
+
+                if self._swap_motion_streak >= 2:
+                    # El operador sustituyó la botella directamente dentro de la ROI
+                    self._triggered_current_bottle = False
+                    self._stable_since = None
+                    self._swap_motion_streak = 0
+                else:
+                    self._state = "CAPTURED"
+                    return PresenceResult(
+                        state="CAPTURED",
+                        triggered=False,
+                        has_bottle=True,
+                        is_centered=is_centered,
+                        is_stable=is_stable,
+                        foreground_ratio=fg_ratio,
+                        motion_ratio=motion_ratio,
+                        centroid=centroid,
+                        roi_box=(x1, y1, x2, y2),
+                        roi_crop=roi_crop,
+                        timestamp=ts,
+                    )
 
             if is_centered and is_stable:
                 if self._stable_since is None:
@@ -272,39 +292,84 @@ def draw_presence_overlay(
     frame: np.ndarray,
     result: PresenceResult,
     last_label: str | None = None,
+    last_is_defect: bool | None = None,
 ) -> np.ndarray:
-    """Dibuja el recuadro de la ROI, centroide y estado sobre el frame."""
+    """Dibuja el recuadro de la ROI en verde oscuro de alto contraste, centroide y estado."""
     annotated = frame.copy()
     x1, y1, x2, y2 = result.roi_box
+    frame_h, frame_w = annotated.shape[:2]
 
+    # Verde oscuro de alto contraste para estados activos/listos de la ROI
+    dark_green = (18, 120, 28)
     color_map = {
-        "EMPTY": (255, 191, 0),            # Cian/azul claro en BGR
-        "PRESENT_UNSTABLE": (0, 200, 255), # Amarillo
-        "STABILIZING": (0, 165, 255),      # Naranja
-        "TRIGGERED": (0, 255, 0),          # Verde
-        "CAPTURED": (80, 220, 100),        # Verde suave
+        "EMPTY": (190, 140, 20),           # Azul petróleo oscuro en BGR
+        "PRESENT_UNSTABLE": (0, 165, 220), # Ámbar intenso
+        "STABILIZING": (0, 125, 235),      # Naranja profundo
+        "TRIGGERED": dark_green,           # Verde oscuro contrastado
+        "CAPTURED": dark_green,            # Verde oscuro contrastado
     }
-    color = color_map.get(result.state, (255, 191, 0))
-    cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+    color = color_map.get(result.state, dark_green)
+
+    # Contorno oscuro exterior + borde principal grueso para destacar sobre fondos claros u oscuros
+    cv2.rectangle(annotated, (x1, y1), (x2, y2), (10, 14, 18), 5)
+    cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3)
+
+    # Esquinas reforzadas para lectura rápida del encuadre ROI
+    corner_len = max(10, min(22, (x2 - x1) // 6, (y2 - y1) // 6))
+    for cx, cy, dx, dy in (
+        (x1, y1, 1, 1),
+        (x2, y1, -1, 1),
+        (x1, y2, 1, -1),
+        (x2, y2, -1, -1),
+    ):
+        cv2.line(annotated, (cx, cy), (cx + dx * corner_len, cy), color, 4)
+        cv2.line(annotated, (cx, cy), (cx, cy + dy * corner_len), color, 4)
 
     if result.centroid is not None:
         cx_px = int(x1 + result.centroid[0] * (x2 - x1))
         cy_px = int(y1 + result.centroid[1] * (y2 - y1))
-        cv2.circle(annotated, (cx_px, cy_px), 5, color, -1)
+        cv2.circle(annotated, (cx_px, cy_px), 6, (10, 14, 18), -1)
+        cv2.circle(annotated, (cx_px, cy_px), 4, color, -1)
 
     label = f"ROI: {result.state} ({result.foreground_ratio * 100:.0f}%)"
     if last_label:
         label = f"{label} | {last_label}"
 
-    text_y = max(24, y1 - 10)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 0.52
+    thickness = 1
+    (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
+
+    pad_x = 6
+    pad_y = 4
+    box_w = min(frame_w - 4, text_w + pad_x * 2)
+    box_h = text_h + baseline + pad_y * 2
+    box_x1 = max(2, min(x1, frame_w - box_w - 2))
+    box_y1 = max(2, y1 - box_h - 6)
+    if y1 - box_h - 6 < 2:
+        box_y1 = min(frame_h - box_h - 2, y1 + 6)
+    box_x2 = min(frame_w - 2, box_x1 + box_w)
+    box_y2 = min(frame_h - 2, box_y1 + box_h)
+
+    badge_border = color
+    text_color = (240, 246, 252)
+    if last_is_defect is True:
+        badge_border = (73, 81, 248)  # Rojo carmesí #F85149 en BGR
+        text_color = (140, 155, 255)
+    elif last_is_defect is False:
+        badge_border = dark_green
+        text_color = (130, 235, 145)
+
+    cv2.rectangle(annotated, (box_x1, box_y1), (box_x2, box_y2), (13, 17, 23), -1)
+    cv2.rectangle(annotated, (box_x1, box_y1), (box_x2, box_y2), badge_border, 1)
     cv2.putText(
         annotated,
         label,
-        (x1, text_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.55,
-        color,
-        2,
+        (box_x1 + pad_x, box_y2 - baseline - pad_y),
+        font,
+        font_scale,
+        text_color,
+        thickness,
         cv2.LINE_AA,
     )
     return annotated

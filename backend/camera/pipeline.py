@@ -21,7 +21,7 @@ class VisionPipeline:
     """Orquesta la lectura de cámara, detección de presencia en ROI y captura de dataset."""
 
     def __init__(self, config: TriaConfig) -> None:
-        self.config = config
+        self._config = config
         self.reader = CameraStreamReader(
             stream_url=config.camera.stream_url,
             reconnect_initial_delay=config.camera.reconnect_initial_delay_seconds,
@@ -44,6 +44,7 @@ class VisionPipeline:
         self._latest_annotated_jpeg: bytes | None = None
         self._latest_raw_frame: np.ndarray | None = None
         self._last_label: str | None = None
+        self._last_detection: DetectionResult | None = None
         self._active_line_id: str | None = config.line.default_line_id
         self._inspection_enabled: bool = True
 
@@ -57,6 +58,16 @@ class VisionPipeline:
         self._detection_callbacks: list[
             Callable[[str, PresenceResult, np.ndarray, DetectionResult], None]
         ] = []
+
+    @property
+    def config(self) -> TriaConfig:
+        return self._config
+
+    @config.setter
+    def config(self, value: TriaConfig) -> None:
+        self._config = value
+        self.dataset._cfg = value.dataset  # noqa: SLF001
+        self.presence.update_config(roi=value.roi, config=value.presence_detector)
 
     def register_bottle_callback(
         self, callback: Callable[[PresenceResult, np.ndarray], None]
@@ -77,6 +88,7 @@ class VisionPipeline:
             self._inspection_enabled = bool(line_id and stream_url)
             if not self._inspection_enabled:
                 self._last_label = None
+                self._last_detection = None
         if stream_url and stream_url != self.reader.stream_url:
             self.reader.update_stream_url(stream_url)
 
@@ -85,6 +97,15 @@ class VisionPipeline:
             self._inspection_enabled = enabled
             if not enabled:
                 self._last_label = None
+                self._last_detection = None
+
+    def reload_detector(self) -> None:
+        """Recarga la instancia del detector a partir de la configuración actual."""
+        new_detector = create_detector(self.config.detector)
+        with self._lock:
+            self.detector = new_detector
+            self._last_label = None
+            self._last_detection = None
 
     def start(self) -> None:
         self.reader.start()
@@ -186,12 +207,15 @@ class VisionPipeline:
             active_line_id = self._active_line_id
             inspection_enabled = self._inspection_enabled
             last_label = self._last_label
+            last_detection = self._last_detection
 
         counts_by_split = self.dataset.get_all_counts()
         return {
             "active_line_id": active_line_id,
             "inspection_enabled": inspection_enabled,
+            "detector_type": self.config.detector.type,
             "last_label": last_label,
+            "last_detection": last_detection.to_dict() if last_detection else None,
             "camera": cam,
             "presence": {
                 "has_background": self.presence.has_background,
@@ -258,13 +282,15 @@ class VisionPipeline:
             return None
 
         detection = self.detector.predict(result.roi_crop)
-        label = (
-            f"DEFECTO ({detection.score:.2f})"
-            if detection.is_defect
-            else f"OK ({detection.score:.2f})"
-        )
+        if detection.is_defect:
+            defect_name = detection.defect_type or "Defecto"
+            label = f"DEFECTO: {defect_name} ({detection.score:.2f})"
+        else:
+            label = f"OK ({detection.score:.2f})"
+
         with self._lock:
             self._last_label = label
+            self._last_detection = detection
 
         for cb in list(self._detection_callbacks):
             try:
@@ -286,8 +312,18 @@ class VisionPipeline:
 
             with self._lock:
                 last_label = self._last_label
+                last_is_defect = (
+                    self._last_detection.is_defect
+                    if self._last_detection is not None
+                    else None
+                )
 
-            annotated = draw_presence_overlay(packet.frame, result, last_label=last_label)
+            annotated = draw_presence_overlay(
+                packet.frame,
+                result,
+                last_label=last_label,
+                last_is_defect=last_is_defect,
+            )
             jpeg = self._encode_jpeg(annotated)
 
             with self._lock:
@@ -297,4 +333,17 @@ class VisionPipeline:
                     self._latest_annotated_jpeg = jpeg
 
             if result.triggered:
-                self.process_triggered_bottle(result, packet.frame)
+                detection = self.process_triggered_bottle(result, packet.frame)
+                if detection is not None:
+                    with self._lock:
+                        updated_label = self._last_label
+                    updated_annotated = draw_presence_overlay(
+                        packet.frame,
+                        result,
+                        last_label=updated_label,
+                        last_is_defect=detection.is_defect,
+                    )
+                    updated_jpeg = self._encode_jpeg(updated_annotated)
+                    if updated_jpeg is not None:
+                        with self._lock:
+                            self._latest_annotated_jpeg = updated_jpeg
