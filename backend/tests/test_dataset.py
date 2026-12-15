@@ -18,6 +18,7 @@ def test_dataset_capture_folders_and_duplicate_guard(tmp_path) -> None:
         "good": 0,
         "mal_estado": 0,
         "sin_tapa": 0,
+        "sin_sello": 0,
         "poco_liquido": 0,
         "nulo_liquido": 0,
         "total": 0,

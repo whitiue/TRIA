@@ -69,6 +69,7 @@ class DatasetConfig(BaseModel):
             "good": "good",
             "mal_estado": "defect/mal_estado",
             "sin_tapa": "defect/sin_tapa",
+            "sin_sello": "defect/sin_sello",
             "poco_liquido": "defect/poco_liquido",
             "nulo_liquido": "defect/nulo_liquido",
         }

@@ -15,7 +15,7 @@ logger = logging.getLogger("tria.dataset")
 
 DatasetSplit = Literal["train", "eval"]
 VALID_SPLITS: tuple[DatasetSplit, ...] = ("train", "eval")
-DatasetCategory = Literal["good", "mal_estado", "sin_tapa", "poco_liquido", "nulo_liquido"]
+DatasetCategory = Literal["good", "mal_estado", "sin_tapa", "sin_sello", "poco_liquido", "nulo_liquido"]
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
