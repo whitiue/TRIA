@@ -43,6 +43,8 @@ describe('VideoPlayer', () => {
     expect(
       screen.getByText(/no se pudo conectar al stream de la cámara/i)
     ).toBeInTheDocument();
+    expect(screen.getByText('SIN CONEXIÓN')).toBeInTheDocument();
+    expect(screen.queryByText('REC')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /reintentar conexión/i }));
     expect(

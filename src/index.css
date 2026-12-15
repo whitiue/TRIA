@@ -3,61 +3,76 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+
   body {
     margin: 0;
     min-height: 100vh;
-    background:
-      radial-gradient(circle at 18% 12%, rgba(10, 116, 255, 0.16), transparent 42%),
-      radial-gradient(circle at 82% 88%, rgba(92, 179, 46, 0.1), transparent 45%),
-      linear-gradient(155deg, #3c236b 0%, #4a2f7c 48%, #2e1b57 100%);
-    background-attachment: fixed;
+    background-color: #0d1117;
+    background-image: radial-gradient(rgba(38, 44, 54, 0.72) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: #e6edf3;
+    font-family: 'Open Sans', 'Montserrat', system-ui, sans-serif;
+    caret-color: #58a6ff;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: 'Montserrat', system-ui, sans-serif;
+  }
+
+  ::selection {
+    background-color: #1f6feb;
     color: #ffffff;
   }
 
-  /* Evitar que el autocompletado del navegador pinte un cuadro blanco/azul sobre inputs oscuros */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0d1117;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #262c36;
+    border-radius: 9999px;
+    border: 2px solid #0d1117;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #363e4b;
+  }
+
+  /* Evitar que el autocompletado del navegador pinte un cuadro claro sobre inputs oscuros */
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus,
   input:-webkit-autofill:active {
-    -webkit-text-fill-color: #ffffff !important;
-    caret-color: #ffffff;
-    -webkit-box-shadow: 0 0 0 1000px #062762 inset !important;
-    box-shadow: 0 0 0 1000px #062762 inset !important;
-    border-radius: 0.75rem;
+    -webkit-text-fill-color: #e6edf3 !important;
+    caret-color: #58a6ff;
+    -webkit-box-shadow: 0 0 0 1000px #0d1117 inset !important;
+    box-shadow: 0 0 0 1000px #0d1117 inset !important;
+    border-radius: 0.5rem;
     transition: background-color 9999s ease-in-out 0s;
   }
 }
 
-/* Barra de progreso roja del reproductor */
-input[type='range'].tria-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type='range'].tria-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 9999px;
-}
-
-input[type='range'].tria-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #ef4444;
-  border: 2px solid #ffffff;
-  margin-top: -4px;
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
-}
-
-input[type='range'].tria-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #ef4444;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+/* Regla métrica 1px inspirada en consola técnica para cabeceras de telemetría */
+.tria-ruler-top {
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(54, 62, 75, 0.7) 0,
+    rgba(54, 62, 75, 0.7) 1px,
+    transparent 1px,
+    transparent 10px
+  );
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+  background-position: top left;
 }

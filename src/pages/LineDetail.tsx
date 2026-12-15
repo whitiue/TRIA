@@ -44,9 +44,14 @@ function OperationTimer({ running }: { running: boolean }) {
   }, [running]);
 
   return (
-    <div className="mt-3 mb-4 rounded-xl bg-slate-950/45 border border-white/10 px-3.5 py-2.5 flex items-center justify-center gap-2 text-sm text-sky-100 font-medium tabular-nums">
-      <Clock className="w-4 h-4 text-tria-action shrink-0" />
-      <span>Tiempo de operación: {formatOperationTime(seconds)} hrs</span>
+    <div className="border-b border-tria-border bg-tria-bg/60 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-tria-text font-medium tabular-nums">
+      <span className="inline-flex items-center gap-2 text-tria-muted">
+        <Clock className="w-3.5 h-3.5 text-tria-logo-blue shrink-0" />
+        <span>Tiempo de operación:</span>
+      </span>
+      <span className="font-bold text-tria-text">
+        {formatOperationTime(seconds)} hrs
+      </span>
     </div>
   );
 }
@@ -176,45 +181,47 @@ export function LineDetail() {
       <Header />
 
       {/* Banda superior con nombre de la línea y controles */}
-      <div className="w-full bg-black/15 backdrop-blur-sm border-b border-white/10 px-4 sm:px-8 py-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div className="w-full bg-tria-panel border-b border-tria-border px-4 sm:px-6 py-3.5 tria-ruler-top">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to="/lineas"
               aria-label="Volver a mis líneas de producción"
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-white transition-colors shrink-0"
+              className="p-2 rounded-md bg-tria-bg hover:bg-tria-elevated border border-tria-border text-tria-text transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-2xl font-bold text-white truncate">
+              <h1 className="text-lg sm:text-xl font-bold text-tria-text truncate">
                 {loading
                   ? 'Cargando línea...'
                   : (line?.name ?? 'Línea de producción no encontrada')}
               </h1>
               {line && (
-                <p className="text-xs text-sky-200/75">Producto: {line.product}</p>
+                <p className="text-xs text-tria-muted">
+                  Producto: <span className="text-tria-text/90">{line.product}</span>
+                </p>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {line && (
               <button
                 type="button"
                 onClick={() => void handleToggleCamera()}
                 disabled={togglingCamera}
                 aria-pressed={isCameraEnabled}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold border transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs sm:text-sm font-semibold border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue ${
                   isCameraEnabled
-                    ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/40 text-emerald-200'
-                    : 'bg-slate-800/80 hover:bg-slate-700/80 border-white/15 text-white/80'
+                    ? 'bg-tria-arrow-bg/10 hover:bg-tria-arrow-bg/20 border-tria-arrow-bg/40 text-[#56D364]'
+                    : 'bg-tria-bg hover:bg-tria-elevated border-tria-border-strong text-tria-muted hover:text-tria-text'
                 }`}
               >
                 {isCameraEnabled ? (
-                  <Power className="w-4 h-4 text-emerald-300" />
+                  <Power className="w-4 h-4 text-[#56D364]" />
                 ) : (
-                  <PowerOff className="w-4 h-4 text-amber-300" />
+                  <PowerOff className="w-4 h-4 text-tria-alert" />
                 )}
                 <span>
                   {isCameraEnabled ? 'Cámara habilitada' : 'Deshabilitado / Apagado'}
@@ -224,14 +231,14 @@ export function LineDetail() {
 
             <Link
               to={`/lineas/${id}/indicadores`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-tria-action hover:bg-tria-action-hover px-4 py-2 text-sm font-semibold text-white transition-colors shadow-md"
+              className="inline-flex items-center gap-1.5 rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
             >
               <BarChart3 className="w-4 h-4" />
               Indicadores
             </Link>
             <Link
               to={`/lineas/${id}/configuracion`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2 text-sm font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md bg-tria-elevated hover:bg-[#232A37] border border-tria-border-strong px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-tria-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
             >
               <Settings className="w-4 h-4" />
               Configuración
@@ -241,12 +248,12 @@ export function LineDetail() {
       </div>
 
       {toggleError && (
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4">
-          <div className="rounded-xl bg-amber-500/15 border border-amber-400/30 px-4 py-2.5 text-xs sm:text-sm text-amber-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-[1600px] mx-auto w-full px-4 sm:px-6 pt-4">
+          <div className="rounded-lg bg-tria-alert/10 border border-tria-alert/40 px-4 py-2.5 text-xs sm:text-sm text-tria-alert flex flex-wrap items-center justify-between gap-2">
             <span>{toggleError}</span>
             <Link
               to={`/lineas/${id}/configuracion`}
-              className="font-semibold underline text-white hover:text-sky-200"
+              className="font-semibold underline text-tria-text hover:text-tria-logo-blue"
             >
               Ir a Red de Cámara
             </Link>
@@ -254,16 +261,16 @@ export function LineDetail() {
         </div>
       )}
 
-      <main className="flex-1 px-4 sm:px-6 py-6">
+      <main className="flex-1 px-4 sm:px-6 py-5 pb-6">
         <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Panel izquierdo: Captura de dataset solo cuando Modo Dev está activo en Botellas */}
+          {/* Apartado aislado de Modo Dev (entrenamiento y pruebas) */}
           {showDevTools && (
             <div className="lg:col-span-3">
               <DatasetCapturePanel />
             </div>
           )}
 
-          {/* Zona central/izquierda: VideoPlayer */}
+          {/* Visor de cámara */}
           <div className={showDevTools ? 'lg:col-span-6' : 'lg:col-span-8'}>
             <VideoPlayer
               streamUrl={streamUrl}
@@ -276,18 +283,20 @@ export function LineDetail() {
             />
           </div>
 
-          {/* Panel derecho: Alertas pendientes */}
+          {/* Panel de alertas pendientes (filas hairline divididas, sin tarjetas anidadas) */}
           <Panel
             className={`${
               showDevTools ? 'lg:col-span-3' : 'lg:col-span-4'
-            } p-5 sm:p-6 flex flex-col`}
+            } overflow-hidden flex flex-col tria-ruler-top`}
           >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
-              <div className="flex items-center gap-2.5">
-                <AlertTriangle className="w-5 h-5 text-tria-alert" />
-                <h2 className="text-lg font-bold tracking-wide text-white">ALERTAS</h2>
+            <div className="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-tria-border">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-tria-alert" />
+                <h2 className="text-sm font-bold tracking-wider uppercase text-tria-text">
+                  ALERTAS
+                </h2>
               </div>
-              <span className="rounded-full bg-tria-alert/15 border border-tria-alert/30 px-2.5 py-0.5 text-xs font-semibold text-tria-alert tabular-nums">
+              <span className="rounded-md bg-tria-alert/15 border border-tria-alert/35 px-2 py-0.5 text-xs font-semibold text-tria-alert tabular-nums">
                 {pendingAlerts.length} pendientes
               </span>
             </div>
@@ -295,14 +304,14 @@ export function LineDetail() {
             <OperationTimer running={isCameraEnabled} />
 
             {recentAlerts.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-                <p className="text-sm font-medium text-white/75">
+              <div className="py-10 px-4 text-center space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-[#56D364] mx-auto" />
+                <p className="text-sm font-medium text-tria-muted">
                   No hay alertas pendientes para esta línea.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-tria-border">
                 {recentAlerts.map((alert) => (
                   <AlertItem
                     key={alert.id}
@@ -314,36 +323,38 @@ export function LineDetail() {
               </div>
             )}
 
-            <div className="mt-5 pt-4 border-t border-white/10 flex justify-center">
+            <div className="p-3.5 border-t border-tria-border bg-tria-bg/40">
               <Link
                 to="/alertas"
-                className="w-full text-center rounded-xl bg-tria-action hover:bg-tria-action-hover px-5 py-2.5 text-sm font-semibold text-white shadow transition-colors"
+                className="block w-full text-center rounded-md bg-tria-elevated hover:bg-[#232A37] border border-tria-border-strong px-4 py-2 text-sm font-semibold text-tria-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
               >
                 Ver todas
               </Link>
             </div>
           </Panel>
         </div>
-      </main>
 
-      {/* Acceso discreto a Modo Dev solo en Botellas (esquina inferior derecha) */}
-      {isBottlesLine && (
-        <button
-          type="button"
-          onClick={() => setDevMode((prev) => !prev)}
-          title={devMode ? 'Ocultar Modo Dev' : 'Modo Dev'}
-          aria-label="Modo Dev"
-          aria-pressed={devMode}
-          className={`fixed bottom-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-full border p-2.5 shadow-lg transition-all ${
-            devMode
-              ? 'bg-tria-action/90 border-sky-300/60 text-white opacity-100'
-              : 'bg-slate-950/70 border-white/15 text-white/55 opacity-55 hover:opacity-100 hover:text-white'
-          }`}
-        >
-          <Wrench className="w-3.5 h-3.5" />
-          {devMode && <span className="text-[11px] font-semibold pr-1">Dev</span>}
-        </button>
-      )}
+        {/* Acceso discreto y aislado a Modo Dev solo en Botellas */}
+        {isBottlesLine && (
+          <div className="max-w-[1600px] mx-auto mt-5 pt-3 border-t border-tria-border/60 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setDevMode((prev) => !prev)}
+              title={devMode ? 'Ocultar Modo Dev' : 'Modo Dev'}
+              aria-label="Modo Dev"
+              aria-pressed={devMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                devMode
+                  ? 'bg-tria-dev/15 border-tria-dev/60 text-tria-dev font-semibold'
+                  : 'bg-tria-panel border-tria-border text-tria-muted hover:text-tria-text hover:border-tria-border-strong'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>{devMode ? 'Dev activo' : 'Modo Dev'}</span>
+            </button>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

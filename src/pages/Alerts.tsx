@@ -1,11 +1,11 @@
-import { AlertTriangle, ArrowLeft, CheckCircle2, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertDetailModal } from '../components/AlertDetailModal';
 import { AlertItem } from '../components/AlertItem';
 import { Header } from '../components/Header';
 import { Panel } from '../components/Panel';
-import { alertsService, linesService } from '../services';
+import { linesService } from '../services';
 import { useAlertsStore } from '../store/useAlertsStore';
 import type { Alert, ProductionLine } from '../types';
 
@@ -17,7 +17,6 @@ export function Alerts() {
   const loading = useAlertsStore((s) => s.loading);
   const activeLineId = useAlertsStore((s) => s.activeLineId);
   const fetchAlerts = useAlertsStore((s) => s.fetchAlerts);
-  const addIncomingAlert = useAlertsStore((s) => s.addIncomingAlert);
   const markAsAttended = useAlertsStore((s) => s.markAsAttended);
 
   const [lines, setLines] = useState<ProductionLine[]>([]);
@@ -62,43 +61,40 @@ export function Alerts() {
     [alerts, selectedAlertId]
   );
 
-  const handleAddManualAlert = async () => {
-    const created = await alertsService.simulateAlert?.(targetLineId);
-    if (created) {
-      addIncomingAlert(created);
-      setFilter('nueva');
-    }
-  };
-
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="flex-1 px-4 sm:px-8 py-8">
-        <Panel className="max-w-4xl mx-auto px-5 py-7 sm:px-10 sm:py-9">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                to={`/lineas/${targetLineId}`}
-                className="inline-flex items-center gap-2 rounded-xl bg-tria-action hover:bg-tria-action-hover px-4 py-2 text-sm font-semibold text-white shadow transition-colors"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Volver a la línea
-              </Link>
+      <div className="w-full bg-tria-panel border-b border-tria-border px-4 sm:px-6 py-3.5 tria-ruler-top">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to={`/lineas/${targetLineId}`}
+              className="inline-flex items-center gap-2 rounded-md bg-tria-bg hover:bg-tria-elevated border border-tria-border px-3 py-1.5 text-xs sm:text-sm font-semibold text-tria-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Volver a la línea
+            </Link>
 
-              {targetLineId === '1' && (
-                <button
-                  type="button"
-                  onClick={handleAddManualAlert}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-tria-alert hover:bg-yellow-300 px-3.5 py-2 text-sm font-bold text-slate-950 shadow transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Agregar alerta
-                </button>
-              )}
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-tria-alert shrink-0" />
+              <h1 className="text-lg sm:text-xl font-bold tracking-wide text-tria-text">
+                ALERTAS
+              </h1>
             </div>
+          </div>
 
-            <div className="inline-flex rounded-xl bg-slate-950/45 border border-white/10 p-1 gap-1">
+          <span className="text-xs text-tria-muted tabular-nums">
+            {lineNameById.get(targetLineId) ?? `Línea ${targetLineId}`} ·{' '}
+            <strong className="text-tria-alert">{counts.nueva}</strong> pendientes
+          </span>
+        </div>
+      </div>
+
+      <main className="flex-1 px-4 sm:px-6 py-6">
+        <Panel className="max-w-[1600px] mx-auto overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 border-b border-tria-border flex flex-wrap items-center justify-between gap-3 bg-tria-bg/50">
+            <div className="inline-flex rounded-md bg-tria-bg border border-tria-border divide-x divide-tria-border overflow-hidden">
               {(
                 [
                   { id: 'nueva', label: `Pendientes (${counts.nueva})` },
@@ -110,35 +106,35 @@ export function Alerts() {
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`px-3.5 py-1.5 text-xs font-semibold tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tria-logo-blue ${
                     filter === tab.id
-                      ? 'bg-tria-action text-white shadow'
-                      : 'text-white/70 hover:text-white'
+                      ? 'bg-tria-action/20 text-tria-logo-blue'
+                      : 'text-tria-muted hover:text-tria-text'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="flex items-center justify-center gap-3 mb-7">
-            <AlertTriangle className="w-7 h-7 text-tria-alert shrink-0" />
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-wide text-white">
-              ALERTAS
-            </h1>
-            <AlertTriangle className="w-7 h-7 text-tria-alert shrink-0" />
+            <span className="text-xs text-tria-muted tabular-nums">
+              Mostrando {visibleAlerts.length} de {filteredAlerts.length}
+            </span>
           </div>
 
           {loading ? (
-            <p className="text-center text-white/70 py-10">Cargando alertas...</p>
+            <p className="text-center text-tria-muted py-10 text-sm">
+              Cargando alertas...
+            </p>
           ) : visibleAlerts.length === 0 ? (
             <div className="py-12 text-center space-y-2">
-              <CheckCircle2 className="w-9 h-9 text-emerald-400 mx-auto" />
-              <p className="text-white/80 font-medium">No hay alertas en esta vista.</p>
+              <CheckCircle2 className="w-8 h-8 text-[#56D364] mx-auto" />
+              <p className="text-tria-muted font-medium text-sm">
+                No hay alertas en esta vista.
+              </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-tria-border">
               {visibleAlerts.map((alert) => (
                 <AlertItem
                   key={alert.id}

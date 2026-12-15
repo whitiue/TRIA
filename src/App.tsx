@@ -19,7 +19,7 @@ export default function App() {
 
   if (!initialized) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sky-200/80 text-sm">
+      <div className="min-h-screen bg-tria-bg flex items-center justify-center text-tria-muted text-sm">
         Verificando sesión...
       </div>
     );

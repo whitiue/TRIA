@@ -1,6 +1,25 @@
 import { create } from 'zustand';
+import atendidoSound from '../assets/atendido.mp3';
 import { alertsService } from '../services';
 import type { Alert } from '../types';
+
+let atendidoAudio: HTMLAudioElement | null = null;
+
+function playAttendedSound(): void {
+  if (typeof Audio === 'undefined') return;
+  try {
+    if (!atendidoAudio) {
+      atendidoAudio = new Audio(atendidoSound);
+    }
+    atendidoAudio.pause();
+    atendidoAudio.currentTime = 0;
+    Promise.resolve(atendidoAudio.play()).catch(() => {
+      // Ignorar bloqueo de autoplay o entornos sin soporte de audio
+    });
+  } catch {
+    // Ignorar en entornos de prueba (jsdom) donde Audio.play no está implementado
+  }
+}
 
 interface AlertsState {
   alerts: Alert[];
@@ -44,6 +63,7 @@ export const useAlertsStore = create<AlertsState>((set) => ({
 
   markAsAttended: async (alertId) => {
     const updated = await alertsService.markAsAttended(alertId);
+    playAttendedSound();
     set((state) => ({
       alerts: state.alerts.map((a) => (a.id === alertId ? updated : a)),
     }));

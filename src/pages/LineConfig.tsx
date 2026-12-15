@@ -95,6 +95,9 @@ const METRIC_ITEMS: Array<{
   },
 ];
 
+const INPUT_CLASS =
+  'w-full rounded-lg bg-tria-bg border border-tria-border-strong focus:border-tria-logo-blue focus:ring-2 focus:ring-tria-logo-blue/25 px-3.5 py-2 text-sm text-tria-text placeholder:text-tria-muted/60 focus:outline-none transition-colors';
+
 function createEmptyShift(index: number): Shift {
   return {
     id: `shift-${Date.now()}-${index}`,
@@ -424,36 +427,36 @@ export function LineConfigPage() {
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <div className="w-full bg-black/15 backdrop-blur-sm border-b border-white/10 px-4 sm:px-8 py-4">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div className="w-full bg-tria-panel border-b border-tria-border px-4 sm:px-6 py-3.5 tria-ruler-top">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to={`/lineas/${id}`}
               aria-label="Volver a la línea"
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors shrink-0"
+              className="p-2 rounded-md bg-tria-bg hover:bg-tria-elevated border border-tria-border text-tria-text transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <h1 className="text-lg sm:text-2xl font-bold text-white truncate">
+            <h1 className="text-lg sm:text-xl font-bold text-tria-text truncate">
               Configuración — {line?.name ?? `Línea ${id}`}
             </h1>
           </div>
 
           <Link
             to={`/lineas/${id}/indicadores`}
-            className="rounded-xl bg-tria-action hover:bg-tria-action-hover px-4 py-2 text-sm font-semibold text-white transition-colors"
+            className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
           >
             Ver indicadores
           </Link>
         </div>
       </div>
 
-      <main className="flex-1 px-4 sm:px-8 py-8">
-        <div className="max-w-5xl mx-auto space-y-6">
+      <main className="flex-1 px-4 sm:px-6 py-6">
+        <div className="max-w-[1600px] mx-auto space-y-5">
           {/* Navegación por secciones */}
           <nav
             aria-label="Secciones de configuración"
-            className="flex flex-wrap gap-2 rounded-2xl bg-tria-panel/75 border border-white/15 p-2 shadow-lg"
+            className="flex flex-wrap border-b border-tria-border gap-1"
           >
             {SECTIONS.map((sec) => {
               const Icon = sec.icon;
@@ -466,10 +469,10 @@ export function LineConfigPage() {
                     setActiveSection(sec.id);
                     setSavedNotice(false);
                   }}
-                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue ${
                     isSelected
-                      ? 'bg-tria-action text-white shadow'
-                      : 'text-white/70 hover:text-white hover:bg-white/10'
+                      ? 'border-tria-logo-blue text-tria-logo-blue bg-tria-panel/60'
+                      : 'border-transparent text-tria-muted hover:text-tria-text hover:bg-tria-panel/30'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -479,75 +482,81 @@ export function LineConfigPage() {
             })}
           </nav>
 
-          <Panel className="p-6 sm:p-8">
+          <Panel className="overflow-hidden">
             {loading ? (
-              <p className="text-center text-white/70 py-10">
+              <p className="text-center text-tria-muted py-10 text-sm">
                 Cargando configuración...
               </p>
             ) : (
               <>
                 {/* SECCIÓN 1: RED DE CÁMARA */}
                 {activeSection === 'camera' && (
-                  <form onSubmit={handleSaveCamera} className="space-y-6">
-                    <div>
-                      <h2 className="text-lg font-bold text-white">
+                  <form
+                    onSubmit={handleSaveCamera}
+                    className="divide-y divide-tria-border"
+                  >
+                    <div className="p-5 sm:p-6">
+                      <h2 className="text-base font-bold text-tria-text">
                         Conexión de la cámara ESP32-S3
                       </h2>
-                      <p className="text-xs sm:text-sm text-white/70 mt-1">
+                      <p className="text-xs sm:text-sm text-tria-muted mt-1">
                         Elige cómo se conecta esta línea a la cámara sin escribir URLs
                         técnicas manualmente.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-tria-border">
                       <button
                         type="button"
                         onClick={() => setCameraMode('ap')}
-                        className={`rounded-2xl border p-5 text-left transition-all ${
+                        className={`p-5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tria-logo-blue ${
                           cameraMode === 'ap'
-                            ? 'bg-tria-action/20 border-tria-action ring-2 ring-tria-action/40'
-                            : 'bg-white/5 border-white/15 hover:bg-white/10'
+                            ? 'bg-tria-action/[0.08]'
+                            : 'bg-tria-panel hover:bg-tria-elevated/60'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="inline-flex items-center gap-2 text-base font-bold text-white">
-                            <Wifi className="w-5 h-5 text-sky-300" />
+                          <span className="inline-flex items-center gap-2 text-sm font-bold text-tria-text">
+                            <Wifi className="w-4 h-4 text-tria-logo-blue" />
                             Modo Directo (AP)
                           </span>
                           {cameraMode === 'ap' && (
-                            <span className="rounded-full bg-tria-action px-2.5 py-0.5 text-[11px] font-bold text-white">
+                            <span className="rounded bg-tria-action/20 border border-tria-logo-blue/60 px-2 py-0.5 text-[11px] font-bold text-tria-logo-blue">
                               Activo
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-white/75 leading-relaxed">
+                        <p className="text-xs text-tria-muted leading-relaxed">
                           Conecta la PC directamente al WiFi de la cámara ESP32-S3.
                           Opera 100% sin internet usando{' '}
-                          <code className="text-sky-200">192.168.4.1</code>.
+                          <span className="text-tria-logo-blue font-semibold tabular-nums">
+                            192.168.4.1
+                          </span>
+                          .
                         </p>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setCameraMode('router')}
-                        className={`rounded-2xl border p-5 text-left transition-all ${
+                        className={`p-5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tria-logo-blue ${
                           cameraMode === 'router'
-                            ? 'bg-tria-action/20 border-tria-action ring-2 ring-tria-action/40'
-                            : 'bg-white/5 border-white/15 hover:bg-white/10'
+                            ? 'bg-tria-action/[0.08]'
+                            : 'bg-tria-panel hover:bg-tria-elevated/60'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="inline-flex items-center gap-2 text-base font-bold text-white">
-                            <Router className="w-5 h-5 text-emerald-300" />
+                          <span className="inline-flex items-center gap-2 text-sm font-bold text-tria-text">
+                            <Router className="w-4 h-4 text-[#56D364]" />
                             Red Local / Router
                           </span>
                           {cameraMode === 'router' && (
-                            <span className="rounded-full bg-tria-action px-2.5 py-0.5 text-[11px] font-bold text-white">
+                            <span className="rounded bg-tria-action/20 border border-tria-logo-blue/60 px-2 py-0.5 text-[11px] font-bold text-tria-logo-blue">
                               Activo
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-white/75 leading-relaxed">
+                        <p className="text-xs text-tria-muted leading-relaxed">
                           Cámara y PC conectadas al mismo router con internet. Solo
                           ingresa la IP local asignada a la cámara.
                         </p>
@@ -555,12 +564,12 @@ export function LineConfigPage() {
                     </div>
 
                     {cameraMode === 'router' ? (
-                      <div className="space-y-4">
-                        <div className="rounded-xl bg-white/5 border border-white/10 p-4 space-y-3">
+                      <div className="divide-y divide-tria-border">
+                        <div className="p-5 sm:p-6 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <label
                               htmlFor="camera-ip"
-                              className="block text-xs font-semibold uppercase tracking-wider text-white/80"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-tria-muted"
                             >
                               IP de la cámara en tu red
                             </label>
@@ -568,7 +577,7 @@ export function LineConfigPage() {
                               type="button"
                               onClick={() => void handleDiscoverCameras()}
                               disabled={discoveringCameras}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-tria-action/85 hover:bg-tria-action disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/60 hover:border-tria-action disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                             >
                               <Search className="w-3.5 h-3.5" />
                               {discoveringCameras
@@ -583,7 +592,7 @@ export function LineConfigPage() {
                             value={cameraIp}
                             onChange={(e) => setCameraIp(e.target.value)}
                             placeholder="192.168.1.50 o tria-cam.local"
-                            className="w-full rounded-xl bg-slate-950/50 border border-white/20 focus:border-tria-action px-3.5 py-2.5 text-sm text-white placeholder:text-white/35 focus:outline-none"
+                            className={INPUT_CLASS}
                           />
 
                           {discoveredCameras.length > 1 && (
@@ -593,7 +602,7 @@ export function LineConfigPage() {
                                   key={cam.ip}
                                   type="button"
                                   onClick={() => setCameraIp(cam.ip)}
-                                  className="rounded-lg bg-white/10 hover:bg-tria-action/30 border border-white/15 px-3 py-1 text-xs text-white"
+                                  className="rounded-md bg-tria-bg hover:bg-tria-elevated border border-tria-border-strong px-3 py-1 text-xs text-tria-text tabular-nums"
                                 >
                                   {cam.ip} ({cam.ssid || cam.mode})
                                 </button>
@@ -601,18 +610,20 @@ export function LineConfigPage() {
                             </div>
                           )}
 
-                          <p className="text-xs text-sky-200/75">
+                          <p className="text-xs text-tria-muted">
                             Stream detectado:{' '}
-                            <code className="text-white">{routerPreviewUrl}</code>
+                            <span className="text-tria-logo-blue font-semibold tabular-nums">
+                              {routerPreviewUrl}
+                            </span>
                           </p>
                         </div>
 
-                        {/* Asistente para cambiar el Wi-Fi de la cámara sin Arduino */}
-                        <div className="rounded-xl bg-slate-950/35 border border-white/10 p-4 space-y-3">
+                        {/* Asistente Wi-Fi en 3 clics */}
+                        <div className="p-5 sm:p-6 space-y-3 bg-tria-bg/40">
                           <button
                             type="button"
                             onClick={() => setShowWifiWizard((prev) => !prev)}
-                            className="w-full flex items-center justify-between text-left text-xs sm:text-sm font-semibold text-sky-200 hover:text-white"
+                            className="w-full flex items-center justify-between text-left text-xs sm:text-sm font-semibold text-tria-logo-blue hover:text-tria-text focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue rounded"
                           >
                             <span>
                               ¿Cambiaste de casa o planta? Configurar Wi-Fi de la cámara
@@ -626,10 +637,13 @@ export function LineConfigPage() {
                           </button>
 
                           {showWifiWizard && (
-                            <div className="space-y-3 pt-2 border-t border-white/10 text-xs">
-                              <p className="text-white/75 leading-relaxed">
+                            <div className="space-y-3 pt-3 border-t border-tria-border text-xs">
+                              <p className="text-tria-muted leading-relaxed">
                                 1. Conecta esta PC al Wi-Fi de la cámara (
-                                <code className="text-sky-200">TRIA-CAM</code>).
+                                <span className="text-tria-logo-blue font-semibold">
+                                  TRIA-CAM
+                                </span>
+                                ).
                                 <br />
                                 2. Escanea las redes 2.4 GHz cercanas, elige tu Wi-Fi y
                                 envía la contraseña.
@@ -643,9 +657,9 @@ export function LineConfigPage() {
                                   type="button"
                                   onClick={() => void handleScanCameraWifi()}
                                   disabled={scanningWifi}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-2 text-xs font-semibold text-white"
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-tria-elevated hover:bg-[#232A37] border border-tria-border-strong px-3 py-1.5 text-xs font-semibold text-tria-text"
                                 >
-                                  <Wifi className="w-3.5 h-3.5 text-sky-300" />
+                                  <Wifi className="w-3.5 h-3.5 text-tria-logo-blue" />
                                   {scanningWifi
                                     ? 'Escaneando...'
                                     : 'Buscar redes Wi-Fi cercanas'}
@@ -656,7 +670,7 @@ export function LineConfigPage() {
                                 <div>
                                   <label
                                     htmlFor="wifi-ssid-select"
-                                    className="block text-white/75 mb-1"
+                                    className="block text-tria-muted mb-1"
                                   >
                                     Red Wi-Fi (2.4 GHz)
                                   </label>
@@ -665,7 +679,7 @@ export function LineConfigPage() {
                                       id="wifi-ssid-select"
                                       value={selectedSsid}
                                       onChange={(e) => setSelectedSsid(e.target.value)}
-                                      className="w-full rounded-lg bg-slate-950 border border-white/20 px-3 py-2 text-xs text-white"
+                                      className={INPUT_CLASS}
                                     >
                                       {wifiNetworks.map((net) => (
                                         <option key={net.ssid} value={net.ssid}>
@@ -680,7 +694,7 @@ export function LineConfigPage() {
                                       value={selectedSsid}
                                       onChange={(e) => setSelectedSsid(e.target.value)}
                                       placeholder="Nombre de tu Wi-Fi"
-                                      className="w-full rounded-lg bg-slate-950/60 border border-white/20 px-3 py-2 text-xs text-white"
+                                      className={INPUT_CLASS}
                                     />
                                   )}
                                 </div>
@@ -688,7 +702,7 @@ export function LineConfigPage() {
                                 <div>
                                   <label
                                     htmlFor="wifi-pass-input"
-                                    className="block text-white/75 mb-1"
+                                    className="block text-tria-muted mb-1"
                                   >
                                     Contraseña del Wi-Fi
                                   </label>
@@ -698,7 +712,7 @@ export function LineConfigPage() {
                                     value={wifiPassword}
                                     onChange={(e) => setWifiPassword(e.target.value)}
                                     placeholder="••••••••"
-                                    className="w-full rounded-lg bg-slate-950/60 border border-white/20 px-3 py-2 text-xs text-white"
+                                    className={INPUT_CLASS}
                                   />
                                 </div>
                               </div>
@@ -708,14 +722,14 @@ export function LineConfigPage() {
                                   type="button"
                                   onClick={() => void handleProvisionWifi()}
                                   disabled={provisioningWifi}
-                                  className="rounded-lg bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
+                                  className="rounded-md bg-tria-arrow-bg/15 hover:bg-tria-arrow-bg/25 border border-tria-arrow-bg/50 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-[#56D364]"
                                 >
                                   {provisioningWifi
                                     ? 'Conectando cámara...'
                                     : 'Conectar cámara a este Wi-Fi'}
                                 </button>
                                 {wifiWizardMsg && (
-                                  <span className="text-emerald-300 font-medium">
+                                  <span className="text-[#56D364] font-medium">
                                     {wifiWizardMsg}
                                   </span>
                                 )}
@@ -725,26 +739,26 @@ export function LineConfigPage() {
                         </div>
                       </div>
                     ) : (
-                      <div className="rounded-xl bg-white/5 border border-white/10 p-4 text-xs text-sky-100/80 space-y-1">
-                        <p className="font-semibold text-white">
+                      <div className="px-5 sm:px-6 py-4 bg-tria-bg/40 text-xs text-tria-muted space-y-1">
+                        <p className="font-semibold text-tria-text">
                           Pasos rápidos de conexión directa:
                         </p>
                         <p>1. Enciende la ESP32-S3 y conecta esta PC a su red WiFi.</p>
                         <p>
                           2. El stream se conectará automáticamente a{' '}
-                          <code className="text-sky-200">
+                          <span className="text-tria-logo-blue font-semibold tabular-nums">
                             http://192.168.4.1:81/stream
-                          </code>
+                          </span>
                           .
                         </p>
                       </div>
                     )}
 
-                    <div>
+                    <div className="px-5 sm:px-6 py-4 space-y-3">
                       <button
                         type="button"
                         onClick={() => setShowAdvancedCamera((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-200/80 hover:text-white"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-tria-muted hover:text-tria-text focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue rounded"
                       >
                         {showAdvancedCamera ? (
                           <ChevronUp className="w-3.5 h-3.5" />
@@ -755,11 +769,11 @@ export function LineConfigPage() {
                       </button>
 
                       {showAdvancedCamera && (
-                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-white/5 border border-white/10 p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                           <div>
                             <label
                               htmlFor="custom-stream-url"
-                              className="block text-xs text-white/75 mb-1"
+                              className="block text-xs text-tria-muted mb-1"
                             >
                               URL completa de stream
                             </label>
@@ -769,13 +783,13 @@ export function LineConfigPage() {
                               value={customStreamUrl}
                               onChange={(e) => setCustomStreamUrl(e.target.value)}
                               placeholder="http://192.168.4.1:81/stream"
-                              className="w-full rounded-lg bg-slate-950/50 border border-white/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-tria-action"
+                              className={INPUT_CLASS}
                             />
                           </div>
                           <div>
                             <label
                               htmlFor="custom-health-url"
-                              className="block text-xs text-white/75 mb-1"
+                              className="block text-xs text-tria-muted mb-1"
                             >
                               URL de salud (/health)
                             </label>
@@ -785,28 +799,28 @@ export function LineConfigPage() {
                               value={customHealthUrl}
                               onChange={(e) => setCustomHealthUrl(e.target.value)}
                               placeholder="http://192.168.4.1/health"
-                              className="w-full rounded-lg bg-slate-950/50 border border-white/20 px-3 py-2 text-xs text-white focus:outline-none focus:border-tria-action"
+                              className={INPUT_CLASS}
                             />
                           </div>
                         </div>
                       )}
+
+                      <p className="text-xs text-tria-muted">
+                        Nota: Si otra línea comparte la misma cámara física, habilitar
+                        esta línea deshabilitará automáticamente la anterior.
+                      </p>
                     </div>
 
-                    <p className="text-xs text-white/60">
-                      Nota: Si otra línea comparte la misma cámara física, habilitar
-                      esta línea deshabilitará automáticamente la anterior.
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-tria-bg/40">
                       <div>
                         {cameraNotice && (
-                          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-300">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#56D364]">
                             <Check className="w-4 h-4" />
                             {cameraNotice}
                           </span>
                         )}
                         {cameraError && (
-                          <span className="text-sm text-red-400" role="alert">
+                          <span className="text-sm text-[#FF7B72]" role="alert">
                             {cameraError}
                           </span>
                         )}
@@ -814,7 +828,7 @@ export function LineConfigPage() {
                       <button
                         type="submit"
                         disabled={cameraSaving}
-                        className="rounded-xl bg-tria-arrow-bg hover:bg-tria-arrow-bg-hover disabled:opacity-60 px-6 py-2.5 text-sm font-bold text-tria-panel shadow transition-colors"
+                        className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action disabled:opacity-60 px-5 py-2 text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                       >
                         {cameraSaving ? 'Guardando...' : 'Guardar red de cámara'}
                       </button>
@@ -824,12 +838,16 @@ export function LineConfigPage() {
 
                 {/* SECCIÓN 2: GENERAL Y TURNOS */}
                 {activeSection === 'general' && (
-                  <form onSubmit={handleGeneralSubmit} noValidate className="space-y-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <form
+                    onSubmit={handleGeneralSubmit}
+                    noValidate
+                    className="divide-y divide-tria-border"
+                  >
+                    <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
                         <label
                           htmlFor="nominal-speed"
-                          className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5"
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-tria-muted mb-1.5"
                         >
                           Velocidad nominal (botellas/min)
                         </label>
@@ -844,10 +862,10 @@ export function LineConfigPage() {
                             setSavedNotice(false);
                           }}
                           placeholder="120"
-                          className="w-full rounded-xl bg-white/10 border border-white/20 focus:border-tria-action px-3.5 py-2.5 text-white placeholder:text-white/40 focus:outline-none"
+                          className={`${INPUT_CLASS} tabular-nums`}
                         />
                         {errors.nominalSpeed && (
-                          <p className="text-red-400 text-xs mt-1.5" role="alert">
+                          <p className="text-[#FF7B72] text-xs mt-1.5" role="alert">
                             {errors.nominalSpeed}
                           </p>
                         )}
@@ -856,7 +874,7 @@ export function LineConfigPage() {
                       <div>
                         <label
                           htmlFor="cost-bottle"
-                          className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5"
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-tria-muted mb-1.5"
                         >
                           Costo por botella (MXN)
                         </label>
@@ -871,10 +889,10 @@ export function LineConfigPage() {
                             setSavedNotice(false);
                           }}
                           placeholder="4.50"
-                          className="w-full rounded-xl bg-white/10 border border-white/20 focus:border-tria-action px-3.5 py-2.5 text-white placeholder:text-white/40 focus:outline-none"
+                          className={`${INPUT_CLASS} tabular-nums`}
                         />
                         {errors.costPerBottle && (
-                          <p className="text-red-400 text-xs mt-1.5" role="alert">
+                          <p className="text-[#FF7B72] text-xs mt-1.5" role="alert">
                             {errors.costPerBottle}
                           </p>
                         )}
@@ -883,7 +901,7 @@ export function LineConfigPage() {
                       <div>
                         <label
                           htmlFor="stop-threshold"
-                          className="block text-xs font-semibold uppercase tracking-wider text-white/80 mb-1.5"
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-tria-muted mb-1.5"
                         >
                           Umbral de paro X (segundos)
                         </label>
@@ -898,23 +916,23 @@ export function LineConfigPage() {
                             setSavedNotice(false);
                           }}
                           placeholder="30"
-                          className="w-full rounded-xl bg-white/10 border border-white/20 focus:border-tria-action px-3.5 py-2.5 text-white placeholder:text-white/40 focus:outline-none"
+                          className={`${INPUT_CLASS} tabular-nums`}
                         />
                         {errors.stopThreshold && (
-                          <p className="text-red-400 text-xs mt-1.5" role="alert">
+                          <p className="text-[#FF7B72] text-xs mt-1.5" role="alert">
                             {errors.stopThreshold}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-white/10 space-y-4">
-                      <div className="flex items-center justify-between gap-3">
+                    <div className="p-5 sm:p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h2 className="text-base sm:text-lg font-bold text-white">
+                          <h2 className="text-base font-bold text-tria-text">
                             Horario de turnos
                           </h2>
-                          <p className="text-xs text-white/65">
+                          <p className="text-xs text-tria-muted">
                             Los turnos pueden cruzar la medianoche (ej. 22:00 a 06:00).
                           </p>
                         </div>
@@ -927,7 +945,7 @@ export function LineConfigPage() {
                               createEmptyShift(prev.length),
                             ]);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-tria-action hover:bg-tria-action-hover px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                         >
                           <Plus className="w-4 h-4" />
                           Agregar turno
@@ -935,27 +953,24 @@ export function LineConfigPage() {
                       </div>
 
                       {errors.shifts && (
-                        <p className="text-red-400 text-xs" role="alert">
+                        <p className="text-[#FF7B72] text-xs" role="alert">
                           {errors.shifts}
                         </p>
                       )}
 
                       {shifts.length === 0 ? (
-                        <p className="text-sm text-white/65 py-4 text-center rounded-xl bg-white/5">
+                        <p className="text-sm text-tria-muted py-5 text-center border-t border-tria-border">
                           Sin turnos configurados. Agrega al menos un turno.
                         </p>
                       ) : (
-                        <div className="space-y-4">
+                        <div className="border-t border-tria-border divide-y divide-tria-border">
                           {shifts.map((shift, idx) => (
-                            <div
-                              key={shift.id}
-                              className="rounded-xl bg-white/5 border border-white/10 p-4 space-y-3"
-                            >
+                            <div key={shift.id} className="py-4 space-y-3">
                               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                                 <div className="sm:col-span-5">
                                   <label
                                     htmlFor={`shift-name-${shift.id}`}
-                                    className="block text-xs text-white/75 mb-1"
+                                    className="block text-xs text-tria-muted mb-1"
                                   >
                                     Nombre del turno {idx + 1}
                                   </label>
@@ -968,14 +983,14 @@ export function LineConfigPage() {
                                         name: e.target.value,
                                       })
                                     }
-                                    className="w-full rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-tria-action"
+                                    className={INPUT_CLASS}
                                   />
                                 </div>
 
                                 <div className="sm:col-span-3">
                                   <label
                                     htmlFor={`shift-start-${shift.id}`}
-                                    className="block text-xs text-white/75 mb-1"
+                                    className="block text-xs text-tria-muted mb-1"
                                   >
                                     Inicio
                                   </label>
@@ -988,14 +1003,14 @@ export function LineConfigPage() {
                                         startTime: e.target.value,
                                       })
                                     }
-                                    className="w-full rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-tria-action"
+                                    className={`${INPUT_CLASS} tabular-nums`}
                                   />
                                 </div>
 
                                 <div className="sm:col-span-3">
                                   <label
                                     htmlFor={`shift-end-${shift.id}`}
-                                    className="block text-xs text-white/75 mb-1"
+                                    className="block text-xs text-tria-muted mb-1"
                                   >
                                     Fin
                                   </label>
@@ -1008,11 +1023,12 @@ export function LineConfigPage() {
                                         endTime: e.target.value,
                                       })
                                     }
-                                    className="w-full rounded-lg bg-white/10 border border-white/20 px-3 py-2 text-sm text-white focus:outline-none focus:border-tria-action"
+                                    className={`${INPUT_CLASS} tabular-nums`}
                                   />
                                 </div>
 
-                                <div className="sm:col-span-1 flex justify-end">
+                                {/* Acción destructiva aislada */}
+                                <div className="sm:col-span-1 flex justify-end pl-2">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1022,14 +1038,14 @@ export function LineConfigPage() {
                                       );
                                     }}
                                     aria-label={`Quitar ${shift.name}`}
-                                    className="p-2 rounded-lg text-red-300 hover:text-red-200 hover:bg-red-500/20 transition-colors"
+                                    className="p-2 rounded-md border border-dashed border-tria-rec/45 text-[#FF7B72] hover:bg-tria-rec/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-rec"
                                   >
                                     <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap gap-2">
+                              <div className="flex flex-wrap gap-1.5">
                                 {WEEKDAYS.map((day) => {
                                   const selected = shift.days.includes(day.value);
                                   return (
@@ -1039,10 +1055,10 @@ export function LineConfigPage() {
                                       onClick={() =>
                                         handleToggleDay(shift.id, day.value)
                                       }
-                                      className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                                      className={`px-3 py-1 rounded-md text-xs font-semibold border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue ${
                                         selected
-                                          ? 'bg-tria-action text-white'
-                                          : 'bg-white/10 text-white/65 hover:bg-white/20'
+                                          ? 'bg-tria-action/20 border-tria-logo-blue text-tria-logo-blue'
+                                          : 'bg-tria-bg border-tria-border text-tria-muted hover:text-tria-text'
                                       }`}
                                     >
                                       {day.label}
@@ -1056,12 +1072,12 @@ export function LineConfigPage() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-tria-bg/40">
                       <div>
                         {savedNotice && (
                           <span
                             role="status"
-                            className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-300"
+                            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#56D364]"
                           >
                             <Check className="w-4 h-4" />
                             Cambios guardados
@@ -1072,7 +1088,7 @@ export function LineConfigPage() {
                       <button
                         type="submit"
                         disabled={saving}
-                        className="rounded-xl bg-tria-arrow-bg hover:bg-tria-arrow-bg-hover disabled:opacity-60 px-6 py-2.5 text-sm font-bold text-tria-panel shadow transition-colors"
+                        className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action disabled:opacity-60 px-6 py-2 text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                       >
                         {saving ? 'Guardando...' : 'Guardar'}
                       </button>
@@ -1082,34 +1098,34 @@ export function LineConfigPage() {
 
                 {/* SECCIÓN 3: PERSONALIZACIÓN DE MÉTRICAS */}
                 {activeSection === 'metrics' && (
-                  <div className="space-y-6">
-                    <div>
-                      <h2 className="text-lg font-bold text-white">
+                  <div className="divide-y divide-tria-border">
+                    <div className="p-5 sm:p-6">
+                      <h2 className="text-base font-bold text-tria-text">
                         Personalización de indicadores
                       </h2>
-                      <p className="text-xs sm:text-sm text-white/70 mt-1">
+                      <p className="text-xs sm:text-sm text-tria-muted mt-1">
                         Activa o desactiva qué métricas y gráficas se muestran en el
                         panel de Indicadores de esta planta/línea.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="divide-y divide-tria-border">
                       {METRIC_ITEMS.map((item) => {
                         const enabled = enabledMetrics[item.key];
                         return (
                           <label
                             key={item.key}
-                            className={`rounded-2xl border p-4 flex items-start justify-between gap-4 cursor-pointer transition-colors ${
+                            className={`px-5 sm:px-6 py-4 flex items-center justify-between gap-4 cursor-pointer transition-colors ${
                               enabled
-                                ? 'bg-tria-action/15 border-tria-action/50'
-                                : 'bg-white/5 border-white/10 hover:bg-white/10'
+                                ? 'bg-tria-action/[0.06] hover:bg-tria-action/[0.1]'
+                                : 'bg-tria-panel hover:bg-tria-elevated/60'
                             }`}
                           >
                             <div>
-                              <p className="text-sm font-bold text-white">
+                              <p className="text-sm font-bold text-tria-text">
                                 {item.title}
                               </p>
-                              <p className="text-xs text-white/70 mt-1">
+                              <p className="text-xs text-tria-muted mt-0.5">
                                 {item.description}
                               </p>
                             </div>
@@ -1123,19 +1139,19 @@ export function LineConfigPage() {
                                   [item.key]: e.target.checked,
                                 }));
                               }}
-                              className="mt-1 h-4 w-4 rounded accent-tria-action"
+                              className="h-4 w-4 rounded accent-tria-action focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                             />
                           </label>
                         );
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-tria-bg/40">
                       <div>
                         {savedNotice && (
                           <span
                             role="status"
-                            className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-300"
+                            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#56D364]"
                           >
                             <Check className="w-4 h-4" />
                             Preferencias guardadas
@@ -1146,7 +1162,7 @@ export function LineConfigPage() {
                         type="button"
                         disabled={saving}
                         onClick={() => void handleSaveMetrics()}
-                        className="rounded-xl bg-tria-arrow-bg hover:bg-tria-arrow-bg-hover disabled:opacity-60 px-6 py-2.5 text-sm font-bold text-tria-panel shadow transition-colors"
+                        className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action disabled:opacity-60 px-6 py-2 text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                       >
                         {saving ? 'Guardando...' : 'Guardar métricas'}
                       </button>
@@ -1156,130 +1172,135 @@ export function LineConfigPage() {
 
                 {/* SECCIÓN 4: PRESENCIA Y ROI */}
                 {activeSection === 'presence' && (
-                  <div className="space-y-6">
-                    <div>
-                      <h2 className="text-lg font-bold text-white">
+                  <div className="divide-y divide-tria-border">
+                    <div className="p-5 sm:p-6">
+                      <h2 className="text-base font-bold text-tria-text">
                         Detección de presencia y zona de interés (ROI)
                       </h2>
-                      <p className="text-xs sm:text-sm text-white/70 mt-1">
+                      <p className="text-xs sm:text-sm text-tria-muted mt-1">
                         Ajusta la región normalizada (0.0 a 1.0) y la sensibilidad con
                         la que se detecta cada botella centrada.
                       </p>
                     </div>
 
                     {!presence ? (
-                      <p className="text-sm text-white/65 rounded-xl bg-white/5 p-5">
+                      <p className="text-sm text-tria-muted p-6">
                         Conecta el backend local (FastAPI) para ajustar los parámetros
                         en vivo de presencia y ROI.
                       </p>
                     ) : (
-                      <form onSubmit={handleSavePresence} className="space-y-5">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                          {(
-                            [
-                              { key: 'x', label: 'ROI X' },
-                              { key: 'y', label: 'ROI Y' },
-                              { key: 'width', label: 'Ancho' },
-                              { key: 'height', label: 'Alto' },
-                            ] as const
-                          ).map((field) => (
-                            <div key={field.key}>
-                              <label className="block text-xs text-white/75 mb-1">
-                                {field.label}
+                      <form
+                        onSubmit={handleSavePresence}
+                        className="divide-y divide-tria-border"
+                      >
+                        <div className="p-5 sm:p-6 space-y-5">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                            {(
+                              [
+                                { key: 'x', label: 'ROI X' },
+                                { key: 'y', label: 'ROI Y' },
+                                { key: 'width', label: 'Ancho' },
+                                { key: 'height', label: 'Alto' },
+                              ] as const
+                            ).map((field) => (
+                              <div key={field.key}>
+                                <label className="block text-xs text-tria-muted mb-1">
+                                  {field.label}
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max="1"
+                                  value={presence.roi[field.key]}
+                                  onChange={(e) =>
+                                    setPresence({
+                                      ...presence,
+                                      roi: {
+                                        ...presence.roi,
+                                        [field.key]: Number(e.target.value),
+                                      },
+                                    })
+                                  }
+                                  className={`${INPUT_CLASS} tabular-nums`}
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                              <label className="block text-xs text-tria-muted mb-1">
+                                Sensibilidad (5–120)
+                              </label>
+                              <input
+                                type="number"
+                                min="5"
+                                max="120"
+                                value={presence.presence_detector.sensitivity}
+                                onChange={(e) =>
+                                  setPresence({
+                                    ...presence,
+                                    presence_detector: {
+                                      ...presence.presence_detector,
+                                      sensitivity: Number(e.target.value),
+                                    },
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs text-tria-muted mb-1">
+                                Área mínima en ROI (0.01–1.0)
                               </label>
                               <input
                                 type="number"
                                 step="0.01"
-                                min="0"
+                                min="0.01"
                                 max="1"
-                                value={presence.roi[field.key]}
+                                value={presence.presence_detector.min_area_ratio}
                                 onChange={(e) =>
                                   setPresence({
                                     ...presence,
-                                    roi: {
-                                      ...presence.roi,
-                                      [field.key]: Number(e.target.value),
+                                    presence_detector: {
+                                      ...presence.presence_detector,
+                                      min_area_ratio: Number(e.target.value),
                                     },
                                   })
                                 }
-                                className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white"
+                                className={`${INPUT_CLASS} tabular-nums`}
                               />
                             </div>
-                          ))}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                          <div>
-                            <label className="block text-xs text-white/75 mb-1">
-                              Sensibilidad (5–120)
-                            </label>
-                            <input
-                              type="number"
-                              min="5"
-                              max="120"
-                              value={presence.presence_detector.sensitivity}
-                              onChange={(e) =>
-                                setPresence({
-                                  ...presence,
-                                  presence_detector: {
-                                    ...presence.presence_detector,
-                                    sensitivity: Number(e.target.value),
-                                  },
-                                })
-                              }
-                              className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs text-white/75 mb-1">
-                              Área mínima en ROI (0.01–1.0)
-                            </label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              max="1"
-                              value={presence.presence_detector.min_area_ratio}
-                              onChange={(e) =>
-                                setPresence({
-                                  ...presence,
-                                  presence_detector: {
-                                    ...presence.presence_detector,
-                                    min_area_ratio: Number(e.target.value),
-                                  },
-                                })
-                              }
-                              className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs text-white/75 mb-1">
-                              Estabilidad (segundos)
-                            </label>
-                            <input
-                              type="number"
-                              step="0.05"
-                              min="0"
-                              max="10"
-                              value={presence.presence_detector.stability_seconds}
-                              onChange={(e) =>
-                                setPresence({
-                                  ...presence,
-                                  presence_detector: {
-                                    ...presence.presence_detector,
-                                    stability_seconds: Number(e.target.value),
-                                  },
-                                })
-                              }
-                              className="w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white"
-                            />
+                            <div>
+                              <label className="block text-xs text-tria-muted mb-1">
+                                Estabilidad (segundos)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.05"
+                                min="0"
+                                max="10"
+                                value={presence.presence_detector.stability_seconds}
+                                onChange={(e) =>
+                                  setPresence({
+                                    ...presence,
+                                    presence_detector: {
+                                      ...presence.presence_detector,
+                                      stability_seconds: Number(e.target.value),
+                                    },
+                                  })
+                                }
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/10">
+                        <div className="flex flex-wrap items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-tria-bg/40">
                           <div>
                             {presenceNotice && (
-                              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-300">
+                              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#56D364]">
                                 <Check className="w-4 h-4" />
                                 {presenceNotice}
                               </span>
@@ -1288,7 +1309,7 @@ export function LineConfigPage() {
                           <button
                             type="submit"
                             disabled={presenceSaving}
-                            className="rounded-xl bg-tria-arrow-bg hover:bg-tria-arrow-bg-hover disabled:opacity-60 px-6 py-2.5 text-sm font-bold text-tria-panel shadow transition-colors"
+                            className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 hover:border-tria-action disabled:opacity-60 px-6 py-2 text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                           >
                             {presenceSaving ? 'Guardando...' : 'Guardar presencia'}
                           </button>
@@ -1300,22 +1321,26 @@ export function LineConfigPage() {
 
                 {/* SECCIÓN 5: ALMACENAMIENTO Y NUBE */}
                 {activeSection === 'storage' && (
-                  <div className="space-y-6">
-                    <div>
-                      <h2 className="text-lg font-bold text-white">
+                  <div className="divide-y divide-tria-border">
+                    <div className="p-5 sm:p-6">
+                      <h2 className="text-base font-bold text-tria-text">
                         Almacenamiento local y sincronización
                       </h2>
-                      <p className="text-xs sm:text-sm text-white/70 mt-1">
+                      <p className="text-xs sm:text-sm text-tria-muted mt-1">
                         Arquitectura Local-First sobre SQLite con retención automática y
-                        columna <code>synced</code> lista para nube futura.
+                        columna{' '}
+                        <span className="text-tria-logo-blue font-semibold">
+                          synced
+                        </span>{' '}
+                        lista para nube futura.
                       </p>
                     </div>
 
                     {storage ? (
-                      <div className="space-y-4">
+                      <div className="divide-y divide-tria-border">
                         {storage.lowDiskSpace && (
-                          <div className="rounded-xl bg-amber-500/20 border border-amber-400/40 p-4 flex items-center gap-3 text-sm text-amber-100">
-                            <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
+                          <div className="bg-tria-alert/10 px-5 sm:px-6 py-4 flex items-center gap-3 text-sm text-tria-alert">
+                            <AlertTriangle className="w-5 h-5 shrink-0" />
                             <span>
                               Espacio libre bajo ({storage.freeMb} MB disponibles,
                               mínimo recomendado {storage.minFreeDiskMb} MB).
@@ -1323,42 +1348,42 @@ export function LineConfigPage() {
                           </div>
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                          <div className="rounded-xl bg-white/5 border border-white/10 p-4">
-                            <p className="text-xs text-white/60">Espacio libre</p>
-                            <p className="text-lg font-bold text-white mt-1 tabular-nums">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-tria-border">
+                          <div className="p-5 sm:p-6">
+                            <p className="text-xs text-tria-muted">Espacio libre</p>
+                            <p className="text-lg font-bold text-tria-text mt-1 tabular-nums">
                               {storage.freeMb.toLocaleString()} MB
                             </p>
                           </div>
-                          <div className="rounded-xl bg-white/5 border border-white/10 p-4">
-                            <p className="text-xs text-white/60">Política de fotos</p>
-                            <p className="text-lg font-bold text-white mt-1">
+                          <div className="p-5 sm:p-6">
+                            <p className="text-xs text-tria-muted">Política de fotos</p>
+                            <p className="text-lg font-bold text-tria-text mt-1">
                               {storage.imagePolicy}
                             </p>
                           </div>
-                          <div className="rounded-xl bg-white/5 border border-white/10 p-4">
-                            <p className="text-xs text-white/60">Retención</p>
-                            <p className="text-lg font-bold text-white mt-1">
+                          <div className="p-5 sm:p-6">
+                            <p className="text-xs text-tria-muted">Retención</p>
+                            <p className="text-lg font-bold text-tria-text mt-1 tabular-nums">
                               {storage.retentionDays} días
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                          <span className="text-xs text-emerald-300 font-medium">
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 bg-tria-bg/40">
+                          <span className="text-xs text-[#56D364] font-medium">
                             {cleanupNotice ?? ''}
                           </span>
                           <button
                             type="button"
                             onClick={() => void handleCleanupStorage()}
-                            className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors"
+                            className="rounded-md bg-tria-elevated hover:bg-[#232A37] border border-tria-border-strong px-4 py-2 text-xs sm:text-sm font-semibold text-tria-text transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-tria-logo-blue"
                           >
                             Limpiar capturas vencidas ahora
                           </button>
                         </div>
                       </div>
                     ) : (
-                      <p className="text-sm text-white/65 rounded-xl bg-white/5 p-5">
+                      <p className="text-sm text-tria-muted p-6">
                         El estado del disco y limpieza automática se muestran cuando el
                         backend FastAPI está conectado.
                       </p>
