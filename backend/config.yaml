@@ -51,6 +51,7 @@ dataset:
     good: 'good'
     mal_estado: 'defect/mal_estado'
     sin_tapa: 'defect/sin_tapa'
+    sin_sello: 'defect/sin_sello'
     poco_liquido: 'defect/poco_liquido'
     nulo_liquido: 'defect/nulo_liquido'
   # Diferencia mínima (MAD en escala de grises 0..255) para evitar fotos buenas idénticas
@@ -59,9 +60,15 @@ dataset:
 detector:
   # "mock" o "onnx"
   type: 'mock'
+  active_profile: 'default'
+  profiles_dir: 'models'
   onnx_model_path: 'models/patchcore.onnx'
+  classifier_model_path: 'models/defect_classifier.onnx'
   model_meta_path: 'models/model_meta.json'
   threshold: 0.5
+  # "hybrid" (PatchCore + override de clasificador muy seguro) | "patchcore_gate"
+  decision_strategy: 'hybrid'
+  classifier_override_threshold: 0.85
   input_size: [224, 224]
   mock_defect_probability: 0.15
 

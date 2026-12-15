@@ -79,11 +79,32 @@ class DatasetConfig(BaseModel):
 
 class DetectorConfig(BaseModel):
     type: Literal["mock", "onnx"] = "mock"
+    active_profile: str = "default"
+    profiles_dir: str = "models"
     onnx_model_path: str = "models/patchcore.onnx"
+    classifier_model_path: str = "models/defect_classifier.onnx"
     model_meta_path: str = "models/model_meta.json"
     threshold: float = Field(default=0.5, ge=0.0)
+    decision_strategy: Literal["hybrid", "patchcore_gate"] = "hybrid"
+    classifier_override_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
     input_size: tuple[int, int] = (224, 224)
     mock_defect_probability: float = Field(default=0.15, ge=0.0, le=1.0)
+
+    def resolve_profile_paths(self) -> tuple[str, str, str]:
+        """Resuelve rutas de modelos según el perfil de producto activo."""
+        profile = (self.active_profile or "default").strip()
+        if not profile or profile == "default":
+            return (
+                self.onnx_model_path,
+                self.classifier_model_path,
+                self.model_meta_path,
+            )
+        base = Path(self.profiles_dir) / profile
+        return (
+            str(base / "patchcore.onnx"),
+            str(base / "defect_classifier.onnx"),
+            str(base / "model_meta.json"),
+        )
 
 
 class StorageConfig(BaseModel):
