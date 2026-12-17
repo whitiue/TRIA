@@ -22,11 +22,7 @@ venv/
 
 # Dataset, modelos y datos locales (repositorio público)
 dataset/
-models/*.onnx
-models/*.pt
-models/*.pth
-models/*.ckpt
-models/*.bin
+models/
 *.db
 *.sqlite
 *.sqlite3
