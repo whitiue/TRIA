@@ -59,7 +59,7 @@ dataset:
 
 detector:
   # "mock" o "onnx"
-  type: 'mock'
+  type: 'onnx'
   active_profile: 'default'
   profiles_dir: 'models'
   onnx_model_path: 'models/patchcore.onnx'

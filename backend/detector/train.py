@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import inspect
 import json
 import logging
+import os
 import random
 import sys
 from datetime import datetime, timezone
@@ -372,24 +374,49 @@ def _export_torch_to_onnx(
     if "dynamo" in sig.parameters:
         export_kwargs["dynamo"] = False
 
-    torch.onnx.export(
-        module,
-        dummy_input,
-        str(output_path),
-        **export_kwargs,
-    )
+    compiler_mod = getattr(torch, "compiler", None)
+    added_is_exporting = compiler_mod is not None and not hasattr(compiler_mod, "is_exporting")
+    if added_is_exporting:
+        # anomalib >=2.9 usa torch.compiler.is_exporting() en PatchCore durante export ONNX (torch >=2.7).
+        compiler_mod.is_exporting = lambda: True
+    try:
+        torch.onnx.export(
+            module,
+            dummy_input,
+            str(output_path),
+            **export_kwargs,
+        )
+    finally:
+        if added_is_exporting and hasattr(compiler_mod, "is_exporting"):
+            delattr(compiler_mod, "is_exporting")
+
+
+def _ort_providers() -> list[str]:
+    """Devuelve proveedores de ONNX Runtime priorizando GPU y usando CPU como respaldo."""
+    available = set(ort.get_available_providers())
+    ordered: list[str] = []
+    for candidate in ("CUDAExecutionProvider", "DmlExecutionProvider"):
+        if candidate in available:
+            ordered.append(candidate)
+    if "CPUExecutionProvider" in available or not ordered:
+        ordered.append("CPUExecutionProvider")
+    return ordered
 
 
 def _load_image_tensors(
     paths: list[Path],
     input_size: tuple[int, int],
 ) -> np.ndarray:
-    tensors: list[np.ndarray] = []
-    for p in paths:
-        img = cv2.imread(str(p))
+    """Carga y preprocesa imágenes en paralelo usando hilos de CPU."""
+    def _load_one(path: Path) -> np.ndarray | None:
+        img = cv2.imread(str(path))
         if img is None or img.size == 0:
-            continue
-        tensors.append(preprocess_roi_image(img, input_size=input_size, normalize=True)[0])
+            return None
+        return preprocess_roi_image(img, input_size=input_size, normalize=True)[0]
+
+    workers = min(8, max(1, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        tensors = [t for t in pool.map(_load_one, paths) if t is not None]
     if not tensors:
         return np.empty((0, 3, input_size[0], input_size[1]), dtype=np.float32)
     return np.stack(tensors, axis=0)
@@ -460,7 +487,11 @@ def train_patchcore_anomalib(
 
     all_embeddings = torch.cat(embeddings_list, dim=0)
     logger.info("Extracción PatchCore completada: %s embeddings; ejecutando coreset...", tuple(all_embeddings.shape))
-    core_model.subsample_embedding(all_embeddings, coreset_sampling_ratio)
+    sub_params = list(inspect.signature(core_model.subsample_embedding).parameters)
+    if sub_params and sub_params[0] == "sampling_ratio":
+        core_model.subsample_embedding(sampling_ratio=coreset_sampling_ratio)
+    else:
+        core_model.subsample_embedding(all_embeddings, coreset_sampling_ratio)
     del embeddings_list, all_embeddings
     if device == "cuda" and torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -500,7 +531,7 @@ def train_patchcore_anomalib(
     # Calcular scores crudos sobre train/good usando exactamente el ONNX exportado
     session = ort.InferenceSession(
         str(output_onnx_path),
-        providers=["CPUExecutionProvider"],
+        providers=_ort_providers(),
     )
     in_name = session.get_inputs()[0].name
     raw_train_scores: list[float] = []
@@ -622,11 +653,13 @@ def train_defect_classifier(
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
 
+    use_cuda = device.startswith("cuda")
     train_loader = DataLoader(
         _BottleDataset(train_samples, augment=True),
         batch_size=batch_size,
         shuffle=True,
         num_workers=0,
+        pin_memory=use_cuda,
     )
     val_loader = (
         DataLoader(
@@ -634,6 +667,7 @@ def train_defect_classifier(
             batch_size=batch_size,
             shuffle=False,
             num_workers=0,
+            pin_memory=use_cuda,
         )
         if val_samples
         else None
@@ -646,8 +680,8 @@ def train_defect_classifier(
         model.train()
         running_loss = 0.0
         for x_batch, y_batch in train_loader:
-            x_batch = x_batch.to(device)
-            y_batch = y_batch.to(device)
+            x_batch = x_batch.to(device, non_blocking=use_cuda)
+            y_batch = y_batch.to(device, non_blocking=use_cuda)
             optimizer.zero_grad()
             logits = model(x_batch)
             loss = criterion(logits, y_batch)
@@ -664,7 +698,7 @@ def train_defect_classifier(
             total = 0
             with torch.no_grad():
                 for x_val, y_val in val_loader:
-                    preds = model(x_val.to(device)).argmax(dim=1).cpu()
+                    preds = model(x_val.to(device, non_blocking=use_cuda)).argmax(dim=1).cpu()
                     correct += int((preds == y_val).sum().item())
                     total += int(y_val.size(0))
             val_acc = correct / max(1, total)
@@ -721,18 +755,28 @@ def _resolve_output_paths(cfg: TriaConfig, profile: str) -> tuple[Path, Path, Pa
 
 
 def _select_device(requested: str) -> str:
-    if requested != "auto":
-        return requested
+    """Selecciona el dispositivo priorizando GPU CUDA y aprovechando hilos de CPU."""
     try:
         import torch
 
+        cpu_threads = max(1, os.cpu_count() or 2)
+        torch.set_num_threads(cpu_threads)
+
+        if requested != "auto":
+            if requested.startswith("cuda") and torch.cuda.is_available():
+                torch.backends.cudnn.benchmark = True
+            return requested
+
         if torch.cuda.is_available():
             gpu_name = torch.cuda.get_device_name(0)
-            logger.info("GPU CUDA detectada: %s", gpu_name)
+            torch.backends.cudnn.benchmark = True
+            logger.info("GPU CUDA detectada: %s (hilos CPU para preprocesado: %d)", gpu_name, cpu_threads)
             return "cuda"
+
+        logger.info("CUDA no disponible; usando CPU (%d hilos)", cpu_threads)
     except ImportError:
         pass
-    return "cpu"
+    return "cpu" if requested == "auto" else requested
 
 
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
@@ -796,7 +840,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     # Calibrar normalización de score usando PatchCore ONNX sobre eval (si existe eval/good) o train/good
     eval_files = audit["eval_files"]
-    raw_session = ort.InferenceSession(str(patchcore_path), providers=["CPUExecutionProvider"])
+    raw_session = ort.InferenceSession(str(patchcore_path), providers=_ort_providers())
     raw_in_name = raw_session.get_inputs()[0].name
 
     def _raw_patchcore_scores(paths: list[Path]) -> list[float]:
@@ -855,6 +899,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     save_model_meta(meta_path, meta_payload)
 
     # Evaluación honesta sobre dataset/eval/ ejecutando OnnxAnomalyDetector real
+    eval_providers = ["CPUExecutionProvider"] if device == "cpu" else _ort_providers()
     onnx_detector = OnnxAnomalyDetector(
         onnx_model_path=patchcore_path,
         classifier_model_path=clf_path,
@@ -863,7 +908,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         input_size=input_size,
         decision_strategy=cfg.detector.decision_strategy,
         classifier_override_threshold=cfg.detector.classifier_override_threshold,
-        providers=["CPUExecutionProvider"],
+        providers=eval_providers,
     )
     eval_metrics = evaluate_detector_on_eval(
         onnx_detector,

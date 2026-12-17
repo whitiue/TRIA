@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
+import sysconfig
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,10 +94,34 @@ class MockDetector(Detector):
         )
 
 
+_CUDA_DLL_HANDLES: list[Any] = []
+
+
+def _ensure_cuda_dll_paths() -> None:
+    """Registra rutas de DLLs CUDA/cuDNN (p. ej. torch/lib en Windows) para ONNX Runtime."""
+    if os.name != "nt":
+        return
+    purelib = sysconfig.get_path("purelib")
+    if not purelib:
+        return
+    torch_lib = Path(purelib) / "torch" / "lib"
+    if not torch_lib.is_dir():
+        return
+    torch_lib_str = str(torch_lib)
+    if torch_lib_str not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = torch_lib_str + os.pathsep + os.environ.get("PATH", "")
+    if hasattr(os, "add_dll_directory"):
+        try:
+            _CUDA_DLL_HANDLES.append(os.add_dll_directory(torch_lib_str))
+        except OSError:
+            pass
+
+
 def _select_ort_providers() -> list[str]:
     available = set(ort.get_available_providers())
     providers: list[str] = []
     if "CUDAExecutionProvider" in available:
+        _ensure_cuda_dll_paths()
         providers.append("CUDAExecutionProvider")
     providers.append("CPUExecutionProvider")
     return providers
