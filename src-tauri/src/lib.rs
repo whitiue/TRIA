@@ -98,6 +98,12 @@ pub fn run() {
         if let RunEvent::Exit = event {
             if let Ok(mut guard) = app_handle.state::<BackendState>().0.lock() {
                 if let Some(mut child) = guard.take() {
+                    // PyInstaller --onefile crea un proceso hijo: hay que cerrar todo el árbol.
+                    #[cfg(target_os = "windows")]
+                    let _ = Command::new("taskkill")
+                        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .status();
                     let _ = child.kill();
                     let _ = child.wait();
                 }

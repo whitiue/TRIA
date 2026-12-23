@@ -18,7 +18,8 @@
     "test:e2e": "playwright test",
     "backend:build": "powershell -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
     "tauri:dev": "tauri dev",
-    "tauri:build": "npm run backend:build && tauri build"
+    "tauri:build": "npm run backend:build && tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@fontsource/montserrat": "^5.1.1",
