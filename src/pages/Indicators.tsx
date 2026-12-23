@@ -12,7 +12,7 @@ import {
   UserCheck,
   Zap,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Bar,
@@ -29,6 +29,8 @@ import {
 import { Header } from '../components/Header';
 import { KpiCard } from '../components/KpiCard';
 import { Panel } from '../components/Panel';
+import { useLineLiveRefresh } from '../hooks/useLineLiveRefresh';
+import { formatMetricDuration, formatMetricNumber } from '../lib/metrics';
 import { configService, linesService, metricsService } from '../services';
 import {
   type AnalysisRange,
@@ -54,19 +56,6 @@ const CHART_TOOLTIP_STYLE = {
   fontSize: '12px',
 };
 
-function formatNumber(value: number | null, decimals = 1, suffix = ''): string {
-  if (value === null || !Number.isFinite(value)) return '—';
-  return `${value.toFixed(decimals)}${suffix}`;
-}
-
-function formatDuration(totalSeconds: number | null): string {
-  if (totalSeconds === null || !Number.isFinite(totalSeconds)) return '—';
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = Math.round(totalSeconds % 60);
-  if (mins === 0) return `${secs} s`;
-  return `${mins} min ${String(secs).padStart(2, '0')} s`;
-}
-
 function formatTimeOnly(iso?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -91,48 +80,74 @@ export function Indicators() {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const loadIndicators = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [lineData, resolvedRange, lineConfig] = await Promise.all([
-        linesService.getLine(id),
-        metricsService.getPresetRange(preset, id),
-        configService.getConfig(id),
-      ]);
-      setLine(lineData);
-      setEnabledMetrics({
-        ...DEFAULT_ENABLED_METRICS,
-        ...(lineConfig?.enabledMetrics ?? {}),
-      });
-
-      let activeRange: AnalysisRange = resolvedRange;
-      if (preset === 'custom') {
-        if (customStart && customEnd) {
-          activeRange = {
-            preset: 'custom',
-            start: new Date(customStart).toISOString(),
-            end: new Date(customEnd).toISOString(),
-          };
-        } else {
-          setCustomStart(toDatetimeLocalValue(resolvedRange.start));
-          setCustomEnd(toDatetimeLocalValue(resolvedRange.end));
-        }
+  const loadIndicators = useCallback(
+    async (options: { silent?: boolean } = {}) => {
+      const seq = ++requestSeqRef.current;
+      const silent = Boolean(options.silent);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
       }
 
-      const data = await metricsService.getMetrics(id, activeRange);
-      setMetrics(data);
-    } catch {
-      setError('No fue posible cargar los indicadores de la línea.');
-    } finally {
-      setLoading(false);
-    }
-  }, [id, preset, customStart, customEnd]);
+      try {
+        const [lineData, resolvedRange, lineConfig] = await Promise.all([
+          silent ? Promise.resolve(undefined) : linesService.getLine(id),
+          metricsService.getPresetRange(preset, id),
+          configService.getConfig(id),
+        ]);
+        if (seq !== requestSeqRef.current) return;
+
+        if (lineData !== undefined) {
+          setLine(lineData);
+        }
+        setEnabledMetrics({
+          ...DEFAULT_ENABLED_METRICS,
+          ...(lineConfig?.enabledMetrics ?? {}),
+        });
+
+        let activeRange: AnalysisRange = resolvedRange;
+        if (preset === 'custom') {
+          if (customStart && customEnd) {
+            activeRange = {
+              preset: 'custom',
+              start: new Date(customStart).toISOString(),
+              end: new Date(customEnd).toISOString(),
+            };
+          } else {
+            setCustomStart(toDatetimeLocalValue(resolvedRange.start));
+            setCustomEnd(toDatetimeLocalValue(resolvedRange.end));
+          }
+        }
+
+        const data = await metricsService.getMetrics(id, activeRange);
+        if (seq !== requestSeqRef.current) return;
+        setMetrics(data);
+        setError(null);
+      } catch {
+        if (seq !== requestSeqRef.current) return;
+        if (!silent) {
+          setError('No fue posible cargar los indicadores de la línea.');
+        }
+      } finally {
+        if (seq === requestSeqRef.current && !silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [id, preset, customStart, customEnd]
+  );
 
   useEffect(() => {
-    loadIndicators();
+    void loadIndicators({ silent: false });
   }, [loadIndicators]);
+
+  const handleLiveUpdate = useCallback(() => {
+    void loadIndicators({ silent: true });
+  }, [loadIndicators]);
+
+  useLineLiveRefresh(id, handleLiveUpdate);
 
   const handleExportCsv = () => {
     // TODO: Conectar exportación CSV completa desde el backend FastAPI
@@ -142,17 +157,17 @@ export function Indicators() {
       ['Total botellas', String(metrics.totalBottles)],
       ['Botellas correctas', String(metrics.goodBottles)],
       ['Botellas defectuosas', String(metrics.defectiveBottles)],
-      ['Capacidad (bot/min)', formatNumber(metrics.capacity.bottlesPerMin, 2)],
-      ['Calidad (%)', formatNumber(metrics.qualityPercent, 2)],
-      ['Desperdicio (MXN)', formatNumber(metrics.waste.costMxn, 2)],
-      ['OEE (%)', formatNumber(metrics.oee.overallPercent, 2)],
+      ['Capacidad (bot/min)', formatMetricNumber(metrics.capacity.bottlesPerMin, 2)],
+      ['Calidad (%)', formatMetricNumber(metrics.qualityPercent, 2)],
+      ['Desperdicio (MXN)', formatMetricNumber(metrics.waste.costMxn, 2)],
+      ['OEE (%)', formatMetricNumber(metrics.oee.overallPercent, 2)],
       [
         'Latencia promedio alerta (s)',
-        formatNumber(metrics.times.avgAlertLatencySeconds, 2),
+        formatMetricNumber(metrics.times.avgAlertLatencySeconds, 2),
       ],
       [
         'Tiempo de reacción promedio (s)',
-        formatNumber(metrics.times.avgOperatorReactionSeconds, 2),
+        formatMetricNumber(metrics.times.avgOperatorReactionSeconds, 2),
       ],
       ['Cantidad de paros', String(metrics.stops.count)],
     ];
@@ -274,7 +289,7 @@ export function Indicators() {
               <p className="text-[#FF7B72] font-semibold text-sm">{error}</p>
               <button
                 type="button"
-                onClick={loadIndicators}
+                onClick={() => void loadIndicators({ silent: false })}
                 className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 px-5 py-2 text-sm font-semibold text-tria-logo-blue hover:text-white transition-colors"
               >
                 Reintentar
@@ -310,12 +325,12 @@ export function Indicators() {
                         icon={<Gauge className="w-4 h-4" />}
                         value={
                           metrics.capacity.bottlesPerMin !== null
-                            ? `${formatNumber(metrics.capacity.bottlesPerMin, 1)} bot/min`
+                            ? `${formatMetricNumber(metrics.capacity.bottlesPerMin, 1)} bot/min`
                             : '—'
                         }
                         meterPercent={metrics.capacity.nominalPercent}
                         meterColorClass="bg-tria-action"
-                        subtitle={`${formatNumber(metrics.capacity.bottlesPerHour, 0)} bot/h · ${formatNumber(metrics.capacity.nominalPercent, 1)}% de la velocidad nominal`}
+                        subtitle={`${formatMetricNumber(metrics.capacity.bottlesPerHour, 0)} bot/h · ${formatMetricNumber(metrics.capacity.nominalPercent, 1)}% de la velocidad nominal`}
                         missingLabel={
                           missingNominalOrShifts ? missingLabelNominalOrShifts : null
                         }
@@ -328,7 +343,7 @@ export function Indicators() {
                         variant="strip"
                         title="Calidad"
                         icon={<CheckCircle2 className="w-4 h-4" />}
-                        value={formatNumber(metrics.qualityPercent, 2, '%')}
+                        value={formatMetricNumber(metrics.qualityPercent, 2, '%')}
                         meterPercent={metrics.qualityPercent}
                         meterColorClass="bg-[#56D364]"
                         subtitle={`${metrics.goodBottles} correctas de ${metrics.totalBottles} totales`}
@@ -340,7 +355,7 @@ export function Indicators() {
                         variant="strip"
                         title="Desperdicio"
                         icon={<Trash2 className="w-4 h-4" />}
-                        value={`${metrics.waste.defectiveCount} bot (${formatNumber(metrics.waste.defectivePercent, 2, '%')})`}
+                        value={`${metrics.waste.defectiveCount} bot (${formatMetricNumber(metrics.waste.defectivePercent, 2, '%')})`}
                         meterPercent={metrics.waste.defectivePercent}
                         meterColorClass="bg-tria-alert"
                         subtitle={
@@ -362,7 +377,7 @@ export function Indicators() {
                         variant="strip"
                         title="OEE"
                         icon={<Activity className="w-4 h-4" />}
-                        value={formatNumber(metrics.oee.overallPercent, 1, '%')}
+                        value={formatMetricNumber(metrics.oee.overallPercent, 1, '%')}
                         meterPercent={metrics.oee.overallPercent}
                         meterColorClass="bg-tria-logo-blue"
                         missingLabel={
@@ -371,9 +386,11 @@ export function Indicators() {
                         configLink={configPath}
                       >
                         <p className="text-xs text-tria-muted tabular-nums">
-                          Disp: {formatNumber(metrics.oee.availabilityPercent, 1, '%')}{' '}
-                          · Rend: {formatNumber(metrics.oee.performancePercent, 1, '%')}{' '}
-                          · Cal: {formatNumber(metrics.oee.qualityPercent, 1, '%')}
+                          Disp:{' '}
+                          {formatMetricNumber(metrics.oee.availabilityPercent, 1, '%')}{' '}
+                          · Rend:{' '}
+                          {formatMetricNumber(metrics.oee.performancePercent, 1, '%')} ·
+                          Cal: {formatMetricNumber(metrics.oee.qualityPercent, 1, '%')}
                         </p>
                       </KpiCard>
                     )}
@@ -402,8 +419,12 @@ export function Indicators() {
                           variant="row"
                           title="Ritmo de la línea"
                           icon={<Timer className="w-4 h-4" />}
-                          value={formatNumber(metrics.times.avgPaceSeconds, 2, ' s')}
-                          subtitle={`Máximo entre botellas: ${formatNumber(metrics.times.maxPaceSeconds, 1, ' s')}`}
+                          value={formatMetricNumber(
+                            metrics.times.avgPaceSeconds,
+                            2,
+                            ' s'
+                          )}
+                          subtitle={`Máximo entre botellas: ${formatMetricNumber(metrics.times.maxPaceSeconds, 1, ' s')}`}
                         />
                       )}
 
@@ -412,12 +433,12 @@ export function Indicators() {
                           variant="row"
                           title="Latencia de alerta"
                           icon={<Zap className="w-4 h-4" />}
-                          value={formatNumber(
+                          value={formatMetricNumber(
                             metrics.times.avgAlertLatencySeconds,
                             2,
                             ' s'
                           )}
-                          subtitle={`Máximo: ${formatNumber(metrics.times.maxAlertLatencySeconds, 1, ' s')}`}
+                          subtitle={`Máximo: ${formatMetricNumber(metrics.times.maxAlertLatencySeconds, 1, ' s')}`}
                         />
                       )}
                     </div>
@@ -428,7 +449,7 @@ export function Indicators() {
                           variant="row"
                           title="Tiempo de reacción"
                           icon={<UserCheck className="w-4 h-4" />}
-                          value={formatNumber(
+                          value={formatMetricNumber(
                             metrics.times.avgOperatorReactionSeconds,
                             1,
                             ' s'
@@ -443,7 +464,7 @@ export function Indicators() {
                           title="Paros en el rango"
                           icon={<OctagonAlert className="w-4 h-4" />}
                           value={String(metrics.stops.count)}
-                          subtitle={`Total detenido: ${formatDuration(metrics.stops.totalSeconds)} · Más largo: ${formatDuration(metrics.stops.longestSeconds)}`}
+                          subtitle={`Total detenido: ${formatMetricDuration(metrics.stops.totalSeconds)} · Más largo: ${formatMetricDuration(metrics.stops.longestSeconds)}`}
                           missingLabel={
                             metrics.missingConfig.shifts
                               ? 'turnos'
@@ -568,8 +589,8 @@ export function Indicators() {
                     </h2>
                     <p className="text-xs sm:text-sm text-tria-muted tabular-nums">
                       {metrics.stops.count} paros · Total:{' '}
-                      {formatDuration(metrics.stops.totalSeconds)} · Más largo:{' '}
-                      {formatDuration(metrics.stops.longestSeconds)}
+                      {formatMetricDuration(metrics.stops.totalSeconds)} · Más largo:{' '}
+                      {formatMetricDuration(metrics.stops.longestSeconds)}
                     </p>
                   </div>
 
@@ -610,7 +631,7 @@ export function Indicators() {
                                 )}
                               </td>
                               <td className="py-3 tabular-nums font-semibold text-tria-text">
-                                {formatDuration(stop.durationSeconds)}
+                                {formatMetricDuration(stop.durationSeconds)}
                               </td>
                             </tr>
                           ))}
