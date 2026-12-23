@@ -6,8 +6,12 @@ import type {
   AnalysisRangePreset,
   BottleDetectionEvent,
   BottleRecord,
+  DetectorImportResponse,
   DetectorMetaResponse,
+  DetectorStorageStatus,
   DetectorThresholdResponse,
+  DevModeLockPayload,
+  DevModeStatus,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -101,46 +105,72 @@ interface WsEnvelope {
   data?: unknown;
 }
 
+interface LineSocketChannel {
+  listeners: Set<(msg: WsEnvelope) => void>;
+  socket: WebSocket | null;
+  reconnectTimer: number | undefined;
+  attempt: number;
+  closed: boolean;
+}
+
+const lineChannels = new Map<string, LineSocketChannel>();
+
 function subscribeLineSocket(
   lineId: string,
   onMessage: (msg: WsEnvelope) => void
 ): () => void {
-  let closed = false;
-  let socket: WebSocket | null = null;
-  let reconnectTimer: number | undefined;
-  let attempt = 0;
-
-  const connect = () => {
-    if (closed) return;
-    const baseWs = `${env.wsBaseUrl}/ws?line_id=${encodeURIComponent(lineId)}`;
-    const token = getAuthToken();
-    const wsUrl = token ? `${baseWs}&token=${encodeURIComponent(token)}` : baseWs;
-
-    socket = new WebSocket(wsUrl);
-    socket.onopen = () => {
-      attempt = 0;
+  let channel = lineChannels.get(lineId);
+  if (!channel) {
+    channel = {
+      listeners: new Set(),
+      socket: null,
+      reconnectTimer: undefined,
+      attempt: 0,
+      closed: false,
     };
-    socket.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data) as WsEnvelope;
-        onMessage(msg);
-      } catch {
-        // Ignorar payloads malformados
-      }
-    };
-    socket.onclose = () => {
-      if (closed) return;
-      const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt++));
-      reconnectTimer = window.setTimeout(connect, delayMs);
-    };
-  };
+    lineChannels.set(lineId, channel);
 
-  connect();
+    const connect = () => {
+      if (!channel || channel.closed) return;
+      const baseWs = `${env.wsBaseUrl}/ws?line_id=${encodeURIComponent(lineId)}`;
+      const token = getAuthToken();
+      const wsUrl = token ? `${baseWs}&token=${encodeURIComponent(token)}` : baseWs;
+
+      const socket = new WebSocket(wsUrl);
+      channel.socket = socket;
+      socket.onopen = () => {
+        if (channel) channel.attempt = 0;
+      };
+      socket.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data) as WsEnvelope;
+          channel?.listeners.forEach((listener) => listener(msg));
+        } catch {
+          // Ignorar payloads malformados
+        }
+      };
+      socket.onclose = () => {
+        if (!channel || channel.closed) return;
+        const delayMs = Math.min(10000, 1000 * Math.pow(2, channel.attempt++));
+        channel.reconnectTimer = window.setTimeout(connect, delayMs);
+      };
+    };
+
+    connect();
+  }
+
+  channel.listeners.add(onMessage);
 
   return () => {
-    closed = true;
-    window.clearTimeout(reconnectTimer);
-    socket?.close();
+    const active = lineChannels.get(lineId);
+    if (!active) return;
+    active.listeners.delete(onMessage);
+    if (active.listeners.size === 0) {
+      active.closed = true;
+      window.clearTimeout(active.reconnectTimer);
+      active.socket?.close();
+      lineChannels.delete(lineId);
+    }
   };
 }
 
@@ -425,6 +455,52 @@ export const realSystemService: SystemService = {
     return apiFetch<DetectorThresholdResponse>('/detector/threshold', {
       method: 'PUT',
       body: JSON.stringify({ threshold }),
+    });
+  },
+
+  async getDevModeStatus(): Promise<DevModeStatus> {
+    try {
+      return await apiFetch<DevModeStatus>('/dev-mode/status');
+    } catch {
+      return { locked: false, has_pin: false };
+    }
+  },
+
+  async updateDevModeLock(payload: DevModeLockPayload): Promise<DevModeStatus> {
+    return apiFetch<DevModeStatus>('/dev-mode/lock', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getDetectorStorage(): Promise<DetectorStorageStatus | null> {
+    try {
+      return await apiFetch<DetectorStorageStatus>('/detector/storage');
+    } catch {
+      return null;
+    }
+  },
+
+  async reloadDetector(): Promise<DetectorStorageStatus> {
+    return apiFetch<DetectorStorageStatus>('/detector/reload', {
+      method: 'POST',
+    });
+  },
+
+  async importDetectorFolder(
+    files: File[],
+    profile?: string
+  ): Promise<DetectorImportResponse> {
+    const formData = new FormData();
+    if (profile) {
+      formData.append('profile', profile);
+    }
+    for (const file of files) {
+      formData.append('files', file, file.name);
+    }
+    return apiFetch<DetectorImportResponse>('/detector/import-folder', {
+      method: 'POST',
+      body: formData,
     });
   },
 

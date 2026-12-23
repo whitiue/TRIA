@@ -17,7 +17,11 @@ import type {
   AnalysisRange,
   AnalysisRangePreset,
   BottleDetectionEvent,
+  DetectorImportResponse,
+  DetectorStorageStatus,
   DetectorThresholdResponse,
+  DevModeLockPayload,
+  DevModeStatus,
   LineConfig,
   Metrics,
   ProductionLine,
@@ -61,6 +65,21 @@ const bottleSubscribers = new Map<
   Set<(bottle: BottleDetectionEvent) => void>
 >();
 let mockCalibratedThreshold: number | null = null;
+let mockDevModeLocked = false;
+let mockDevModePin: string | null = null;
+let mockDetectorStorage: DetectorStorageStatus = {
+  data_dir: '%LOCALAPPDATA%\\TRIA',
+  models_dir: '%LOCALAPPDATA%\\TRIA\\models',
+  active_profile: 'default',
+  detector_type: 'mock',
+  active_detector_type: 'mock',
+  fallback_active: false,
+  warning: null,
+  onnx_model_exists: false,
+  classifier_model_exists: false,
+  meta_exists: false,
+  threshold: 0.5,
+};
 
 function ensureAlertsLoaded(): Alert[] {
   if (!alertsInitialized) {
@@ -353,13 +372,93 @@ export const mockSystemService: SystemService = {
     mockCalibratedThreshold =
       threshold === null ? null : Math.round(threshold * 10000) / 10000;
     const resolved = mockCalibratedThreshold ?? 0.5;
+    mockDetectorStorage = { ...mockDetectorStorage, threshold: resolved };
     return {
       ok: true,
       threshold: resolved,
       calibrated_threshold: mockCalibratedThreshold,
       suggested_threshold: 0.5,
-      detector_type: 'mock',
-      active_profile: 'default',
+      detector_type: mockDetectorStorage.detector_type,
+      active_profile: mockDetectorStorage.active_profile,
+    };
+  },
+  async getDevModeStatus(): Promise<DevModeStatus> {
+    return {
+      locked: mockDevModeLocked,
+      has_pin: mockDevModePin !== null,
+    };
+  },
+  async updateDevModeLock(payload: DevModeLockPayload): Promise<DevModeStatus> {
+    const changingPin = payload.new_pin !== undefined || Boolean(payload.clear_pin);
+    const unlocking = mockDevModeLocked && !payload.locked;
+    if (mockDevModePin !== null && (unlocking || changingPin)) {
+      if (payload.pin !== mockDevModePin) {
+        throw new Error('PIN de Modo Dev incorrecto.');
+      }
+    }
+    if (payload.clear_pin) {
+      mockDevModePin = null;
+    } else if (payload.new_pin !== undefined) {
+      const cleaned = payload.new_pin.trim();
+      if (cleaned.length < 4 || cleaned.length > 16) {
+        throw new Error('El PIN debe tener entre 4 y 16 caracteres.');
+      }
+      mockDevModePin = cleaned;
+    }
+    mockDevModeLocked = Boolean(payload.locked);
+    return {
+      locked: mockDevModeLocked,
+      has_pin: mockDevModePin !== null,
+    };
+  },
+  async getDetectorStorage(): Promise<DetectorStorageStatus | null> {
+    return { ...mockDetectorStorage };
+  },
+  async reloadDetector(): Promise<DetectorStorageStatus> {
+    return { ...mockDetectorStorage };
+  },
+  async importDetectorFolder(
+    files: File[],
+    profile?: string
+  ): Promise<DetectorImportResponse> {
+    const allowed = new Set([
+      'patchcore.onnx',
+      'defect_classifier.onnx',
+      'model_meta.json',
+    ]);
+    const imported = files
+      .map((f) => f.name.toLowerCase())
+      .filter((name) => allowed.has(name));
+    if (imported.length === 0) {
+      throw new Error(
+        'No se encontraron archivos válidos de modelo (patchcore.onnx, defect_classifier.onnx o model_meta.json).'
+      );
+    }
+    const targetProfile = profile?.trim() || 'default';
+    mockDetectorStorage = {
+      ...mockDetectorStorage,
+      active_profile: targetProfile,
+      detector_type: imported.includes('patchcore.onnx')
+        ? 'onnx'
+        : mockDetectorStorage.detector_type,
+      active_detector_type: imported.includes('patchcore.onnx')
+        ? 'onnx'
+        : mockDetectorStorage.active_detector_type,
+      onnx_model_exists:
+        mockDetectorStorage.onnx_model_exists || imported.includes('patchcore.onnx'),
+      classifier_model_exists:
+        mockDetectorStorage.classifier_model_exists ||
+        imported.includes('defect_classifier.onnx'),
+      meta_exists:
+        mockDetectorStorage.meta_exists || imported.includes('model_meta.json'),
+      fallback_active: false,
+      warning: null,
+    };
+    return {
+      ok: true,
+      imported_files: imported,
+      profile: targetProfile,
+      ...mockDetectorStorage,
     };
   },
   subscribeBottleDetections(

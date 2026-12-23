@@ -4,8 +4,12 @@ import type {
   AnalysisRangePreset,
   BottleDetectionEvent,
   CameraMode,
+  DetectorImportResponse,
   DetectorMetaResponse,
+  DetectorStorageStatus,
   DetectorThresholdResponse,
+  DevModeLockPayload,
+  DevModeStatus,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -84,6 +88,14 @@ export interface SystemService {
   resetCameraWifi(host?: string): Promise<{ ok: boolean }>;
   getDetectorMeta(): Promise<DetectorMetaResponse | null>;
   updateDetectorThreshold(threshold: number | null): Promise<DetectorThresholdResponse>;
+  getDevModeStatus(): Promise<DevModeStatus>;
+  updateDevModeLock(payload: DevModeLockPayload): Promise<DevModeStatus>;
+  getDetectorStorage(): Promise<DetectorStorageStatus | null>;
+  reloadDetector(): Promise<DetectorStorageStatus>;
+  importDetectorFolder(
+    files: File[],
+    profile?: string
+  ): Promise<DetectorImportResponse>;
   subscribeBottleDetections(
     lineId: string,
     callback: (bottle: BottleDetectionEvent) => void

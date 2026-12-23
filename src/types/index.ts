@@ -300,6 +300,11 @@ export interface ModelMetadataPayload {
 export interface DetectorMetaResponse {
   available: boolean;
   detector_type: 'mock' | 'onnx';
+  active_detector_type?: 'mock' | 'onnx';
+  fallback_active?: boolean;
+  warning?: string | null;
+  data_dir?: string;
+  models_dir?: string;
   active_profile: string;
   threshold: number;
   suggested_threshold?: number | null;
@@ -322,4 +327,36 @@ export interface DetectorThresholdResponse {
   suggested_threshold: number | null;
   detector_type: 'mock' | 'onnx';
   active_profile: string;
+}
+
+export interface DevModeStatus {
+  locked: boolean;
+  has_pin: boolean;
+}
+
+export interface DevModeLockPayload {
+  locked: boolean;
+  pin?: string;
+  new_pin?: string;
+  clear_pin?: boolean;
+}
+
+export interface DetectorStorageStatus {
+  data_dir: string;
+  models_dir: string;
+  active_profile: string;
+  detector_type: 'mock' | 'onnx';
+  active_detector_type: 'mock' | 'onnx';
+  fallback_active: boolean;
+  warning: string | null;
+  onnx_model_exists: boolean;
+  classifier_model_exists: boolean;
+  meta_exists: boolean;
+  threshold: number;
+}
+
+export interface DetectorImportResponse extends DetectorStorageStatus {
+  ok: boolean;
+  imported_files: string[];
+  profile: string;
 }
