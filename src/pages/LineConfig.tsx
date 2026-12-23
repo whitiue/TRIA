@@ -6,17 +6,21 @@ import {
   ChevronUp,
   HardDrive,
   LayoutGrid,
+  Lock,
   Plus,
   Router,
   Scan,
   Search,
+  Shield,
   SlidersHorizontal,
   Trash2,
+  Unlock,
   Wifi,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Header } from '../components/Header';
+import { ModelFolderControls } from '../components/ModelFolderControls';
 import { Panel } from '../components/Panel';
 import {
   configService,
@@ -28,6 +32,7 @@ import {
 import {
   type CameraMode,
   DEFAULT_ENABLED_METRICS,
+  type DevModeStatus,
   type DiscoveredCamera,
   type EnabledMetricsConfig,
   type LineConfig,
@@ -38,7 +43,8 @@ import {
   type WifiNetworkInfo,
 } from '../types';
 
-type ConfigSection = 'camera' | 'general' | 'metrics' | 'presence' | 'storage';
+type ConfigSection =
+  'camera' | 'general' | 'metrics' | 'presence' | 'storage' | 'devmode';
 
 const SECTIONS: Array<{ id: ConfigSection; label: string; icon: typeof Wifi }> = [
   { id: 'camera', label: 'Red de Cámara', icon: Wifi },
@@ -46,6 +52,7 @@ const SECTIONS: Array<{ id: ConfigSection; label: string; icon: typeof Wifi }> =
   { id: 'metrics', label: 'Personalización', icon: LayoutGrid },
   { id: 'presence', label: 'Presencia / ROI', icon: Scan },
   { id: 'storage', label: 'Almacenamiento', icon: HardDrive },
+  { id: 'devmode', label: 'Modo Dev y Modelo', icon: Shield },
 ];
 
 const WEEKDAYS = [
@@ -155,6 +162,19 @@ export function LineConfigPage() {
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
 
+  // Modo Dev y seguridad
+  const [devModeStatus, setDevModeStatus] = useState<DevModeStatus>({
+    locked: false,
+    has_pin: false,
+  });
+  const [devCurrentPin, setDevCurrentPin] = useState('');
+  const [devNewPin, setDevNewPin] = useState('');
+  const [devBusy, setDevBusy] = useState(false);
+  const [devFeedback, setDevFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -169,8 +189,9 @@ export function LineConfigPage() {
       configService.getConfig(id),
       systemService.getPresenceConfig(),
       systemService.getStorageStatus(),
+      systemService.getDevModeStatus(),
     ])
-      .then(([lineData, cfg, presenceData, storageData]) => {
+      .then(([lineData, cfg, presenceData, storageData, devStatus]) => {
         if (!active) return;
         setLine(lineData);
         if (lineData) {
@@ -197,6 +218,7 @@ export function LineConfigPage() {
         }
         setPresence(presenceData);
         setStorage(storageData);
+        setDevModeStatus(devStatus);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -259,6 +281,88 @@ export function LineConfigPage() {
       return true;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleDevLock = async (targetLocked: boolean) => {
+    setDevBusy(true);
+    setDevFeedback(null);
+    try {
+      const next = await systemService.updateDevModeLock({
+        locked: targetLocked,
+        pin: devCurrentPin.trim() || undefined,
+      });
+      setDevModeStatus(next);
+      setDevCurrentPin('');
+      setDevFeedback({
+        kind: 'success',
+        message: next.locked
+          ? 'Modo Dev bloqueado. Los operadores ya no pueden modificar dataset ni umbral.'
+          : 'Modo Dev habilitado.',
+      });
+    } catch (err) {
+      setDevFeedback({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo actualizar el bloqueo de Modo Dev.',
+      });
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
+  const handleSaveDevPin = async (e: FormEvent) => {
+    e.preventDefault();
+    setDevBusy(true);
+    setDevFeedback(null);
+    try {
+      const next = await systemService.updateDevModeLock({
+        locked: devModeStatus.locked,
+        pin: devCurrentPin.trim() || undefined,
+        new_pin: devNewPin.trim(),
+      });
+      setDevModeStatus(next);
+      setDevCurrentPin('');
+      setDevNewPin('');
+      setDevFeedback({
+        kind: 'success',
+        message: 'PIN de Modo Dev guardado correctamente.',
+      });
+    } catch (err) {
+      setDevFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'No se pudo guardar el PIN.',
+      });
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
+  const handleClearDevPin = async () => {
+    setDevBusy(true);
+    setDevFeedback(null);
+    try {
+      const next = await systemService.updateDevModeLock({
+        locked: devModeStatus.locked,
+        pin: devCurrentPin.trim() || undefined,
+        clear_pin: true,
+      });
+      setDevModeStatus(next);
+      setDevCurrentPin('');
+      setDevNewPin('');
+      setDevFeedback({
+        kind: 'success',
+        message: 'PIN eliminado.',
+      });
+    } catch (err) {
+      setDevFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'No se pudo quitar el PIN.',
+      });
+    } finally {
+      setDevBusy(false);
     }
   };
 
@@ -1388,6 +1492,153 @@ export function LineConfigPage() {
                         backend FastAPI está conectado.
                       </p>
                     )}
+                  </div>
+                )}
+                {/* SECCIÓN 6: MODO DEV Y CARPETA DE MODELO */}
+                {activeSection === 'devmode' && (
+                  <div className="divide-y divide-tria-border">
+                    <div className="p-5 sm:p-6 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h2 className="text-base font-bold text-tria-text">
+                            Control de Modo Dev
+                          </h2>
+                          <p className="text-xs sm:text-sm text-tria-muted mt-1">
+                            Habilita o bloquea el acceso a captura de dataset,
+                            resultados de examen y calibración en vivo del umbral.
+                          </p>
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold ${
+                            devModeStatus.locked
+                              ? 'bg-tria-alert/15 border-tria-alert/40 text-tria-alert'
+                              : 'bg-tria-arrow-bg/10 border-tria-arrow-bg/40 text-[#56D364]'
+                          }`}
+                        >
+                          {devModeStatus.locked ? (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              Bloqueado
+                            </>
+                          ) : (
+                            <>
+                              <Unlock className="w-3.5 h-3.5" />
+                              Habilitado
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        {devModeStatus.has_pin && (
+                          <input
+                            type="password"
+                            value={devCurrentPin}
+                            onChange={(e) => setDevCurrentPin(e.target.value)}
+                            placeholder="PIN actual"
+                            aria-label="PIN actual de Modo Dev"
+                            className="w-44 rounded-lg bg-tria-bg border border-tria-border-strong px-3 py-2 text-sm text-tria-text focus:outline-none focus:border-tria-logo-blue"
+                          />
+                        )}
+
+                        {devModeStatus.locked ? (
+                          <button
+                            type="button"
+                            disabled={devBusy}
+                            onClick={() => void handleToggleDevLock(false)}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 px-4 py-2 text-xs sm:text-sm font-semibold text-tria-logo-blue hover:text-white disabled:opacity-50 transition-colors"
+                          >
+                            <Unlock className="w-4 h-4" />
+                            <span>Desbloquear Modo Dev</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={devBusy}
+                            onClick={() => void handleToggleDevLock(true)}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-tria-elevated hover:bg-[#232A37] border border-tria-border-strong px-4 py-2 text-xs sm:text-sm font-semibold text-tria-text disabled:opacity-50 transition-colors"
+                          >
+                            <Lock className="w-4 h-4 text-tria-alert" />
+                            <span>Bloquear Modo Dev</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => void handleSaveDevPin(e)}
+                        className="pt-4 border-t border-tria-border space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="dev-new-pin"
+                            className="text-xs font-semibold uppercase tracking-wider text-tria-muted"
+                          >
+                            PIN opcional (4 a 16 caracteres)
+                          </label>
+                          <span className="text-xs text-tria-muted">
+                            {devModeStatus.has_pin ? 'PIN configurado' : 'Sin PIN'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <input
+                            id="dev-new-pin"
+                            type="password"
+                            value={devNewPin}
+                            onChange={(e) => setDevNewPin(e.target.value)}
+                            placeholder={
+                              devModeStatus.has_pin ? 'Nuevo PIN' : 'Establecer PIN'
+                            }
+                            aria-label="Nuevo PIN de Modo Dev"
+                            className="w-48 rounded-lg bg-tria-bg border border-tria-border-strong px-3 py-2 text-sm text-tria-text focus:outline-none focus:border-tria-logo-blue"
+                          />
+                          <button
+                            type="submit"
+                            disabled={devBusy || devNewPin.trim().length < 4}
+                            className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 px-4 py-2 text-xs font-semibold text-tria-logo-blue hover:text-white disabled:opacity-50 transition-colors"
+                          >
+                            {devModeStatus.has_pin ? 'Cambiar PIN' : 'Guardar PIN'}
+                          </button>
+                          {devModeStatus.has_pin && (
+                            <button
+                              type="button"
+                              disabled={devBusy}
+                              onClick={() => void handleClearDevPin()}
+                              className="rounded-md border border-dashed border-tria-rec/60 px-3 py-2 text-xs font-semibold text-[#FF7B72] hover:bg-tria-rec/10 disabled:opacity-50 transition-colors"
+                            >
+                              Quitar PIN
+                            </button>
+                          )}
+                        </div>
+                      </form>
+
+                      {devFeedback && (
+                        <div
+                          role={devFeedback.kind === 'error' ? 'alert' : 'status'}
+                          className={`rounded-md border px-3 py-2 text-xs ${
+                            devFeedback.kind === 'error'
+                              ? 'bg-tria-rec/10 border-tria-rec/40 text-[#FF7B72]'
+                              : 'bg-tria-arrow-bg/10 border-tria-arrow-bg/40 text-[#56D364]'
+                          }`}
+                        >
+                          {devFeedback.message}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-5 sm:p-6 space-y-3">
+                      <div>
+                        <h3 className="text-base font-bold text-tria-text">
+                          Carpeta del modelo (models/)
+                        </h3>
+                        <p className="text-xs sm:text-sm text-tria-muted mt-1">
+                          Copia tu carpeta{' '}
+                          <code className="text-tria-text">models/</code> en la ruta
+                          local o cárgala directamente desde aquí sin reiniciar TRIA.
+                        </p>
+                      </div>
+                      <ModelFolderControls />
+                    </div>
                   </div>
                 )}
               </>

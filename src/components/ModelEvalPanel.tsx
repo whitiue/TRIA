@@ -6,6 +6,7 @@ import type {
   DetectorMetaResponse,
   ModelEvalCategoryMetric,
 } from '../types';
+import { ModelFolderControls } from './ModelFolderControls';
 
 const CATEGORY_INFO: Array<{
   key: DatasetCategoryKey;
@@ -182,6 +183,19 @@ export function ModelEvalPanel({ refreshTrigger = 0 }: ModelEvalPanelProps) {
             {formatPercent(overall?.classification_accuracy)}
           </p>
         </div>
+      </div>
+
+      {/* Aviso si el modelo ONNX está faltando y opera en modo seguro */}
+      {data?.fallback_active && data.warning && (
+        <div className="px-4 sm:px-5 py-3 bg-tria-alert/10 flex items-start gap-2.5 text-xs text-tria-alert">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{data.warning}</span>
+        </div>
+      )}
+
+      {/* Controles rápidos de carpeta models/ y recarga */}
+      <div className="px-4 sm:px-5 py-3 bg-tria-bg/40">
+        <ModelFolderControls compact onModelChanged={() => void loadMeta()} />
       </div>
 
       {/* Estado vacío cuando todavía no se genera model_meta.json */}

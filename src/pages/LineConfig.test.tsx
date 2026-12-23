@@ -140,4 +140,28 @@ describe('LineConfigPage', () => {
       expect(screen.getByText('Preferencias guardadas')).toBeInTheDocument();
     });
   });
+
+  it('permite bloquear/desbloquear Modo Dev con PIN opcional y ver controles de carpeta models/', async () => {
+    const user = userEvent.setup();
+    renderLineConfig('1');
+
+    const devTab = await screen.findByRole('button', { name: /modo dev y modelo/i });
+    await user.click(devTab);
+
+    expect(await screen.findByText(/control de modo dev/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargar carpeta de modelo/i)).toBeInTheDocument();
+
+    // Guardar PIN y bloquear
+    await user.type(screen.getByLabelText(/nuevo pin de modo dev/i), '4321');
+    await user.click(screen.getByRole('button', { name: /guardar pin/i }));
+    expect(await screen.findByText(/pin configurado/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /bloquear modo dev/i }));
+    expect(await screen.findByText('Bloqueado')).toBeInTheDocument();
+
+    // Desbloquear con PIN correcto
+    await user.type(screen.getByLabelText(/pin actual de modo dev/i), '4321');
+    await user.click(screen.getByRole('button', { name: /desbloquear modo dev/i }));
+    expect(await screen.findByText('Habilitado')).toBeInTheDocument();
+  });
 });

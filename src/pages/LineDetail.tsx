@@ -4,24 +4,26 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Lock,
   Power,
   PowerOff,
   Settings,
   Wrench,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import alertaSound from '../assets/alerta.mp3';
 import { AlertItem } from '../components/AlertItem';
 import { DatasetCapturePanel } from '../components/DatasetCapturePanel';
 import { Header } from '../components/Header';
+import { LineMetricsSummary } from '../components/LineMetricsSummary';
 import { LiveCalibrationPanel } from '../components/LiveCalibrationPanel';
 import { ModelEvalPanel } from '../components/ModelEvalPanel';
 import { Panel } from '../components/Panel';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { alertsService, linesService, streamService } from '../services';
+import { alertsService, linesService, streamService, systemService } from '../services';
 import { useAlertsStore } from '../store/useAlertsStore';
-import type { ProductionLine } from '../types';
+import type { DevModeStatus, ProductionLine } from '../types';
 
 const DEFAULT_ACTIVE_SECONDS = 2 * 3600 + 31 * 60 + 42;
 
@@ -67,7 +69,16 @@ export function LineDetail() {
   const [togglingCamera, setTogglingCamera] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [devMode, setDevMode] = useState(false);
+  const [devModeStatus, setDevModeStatus] = useState<DevModeStatus>({
+    locked: false,
+    has_pin: false,
+  });
+  const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
+  const [unlockPin, setUnlockPin] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [metaRefreshKey, setMetaRefreshKey] = useState(0);
+  const [metricsRefreshTick, setMetricsRefreshTick] = useState(0);
   const [flashBorder, setFlashBorder] = useState(false);
   const [isSoundPlaying, setIsSoundPlaying] = useState(false);
 
@@ -117,12 +128,17 @@ export function LineDetail() {
     Promise.all([
       linesService.getLine(id),
       streamService.getStreamUrl(id),
+      systemService.getDevModeStatus(),
       fetchAlerts(id),
     ])
-      .then(([lineData, url]) => {
+      .then(([lineData, url, devStatus]) => {
         if (!active) return;
         setLine(lineData);
         setStreamUrl(url);
+        setDevModeStatus(devStatus);
+        if (devStatus.locked) {
+          setDevMode(false);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -175,7 +191,36 @@ export function LineDetail() {
     void alertsService.simulateAlert?.(id);
   };
 
-  const showDevTools = isBottlesLine && devMode;
+  const handleMarkAlertAttended = useCallback(
+    async (alertId: string) => {
+      await markAsAttended(alertId);
+      setMetricsRefreshTick((prev) => prev + 1);
+    },
+    [markAsAttended]
+  );
+
+  const handleUnlockDevMode = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setUnlockError(null);
+    setUnlocking(true);
+    try {
+      const next = await systemService.updateDevModeLock({
+        locked: false,
+        pin: devModeStatus.has_pin ? unlockPin : undefined,
+      });
+      setDevModeStatus(next);
+      setUnlockPin('');
+      setShowUnlockPrompt(false);
+    } catch (err) {
+      setUnlockError(
+        err instanceof Error ? err.message : 'No se pudo desbloquear Modo Dev.'
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const showDevTools = isBottlesLine && devMode && !devModeStatus.locked;
   const pendingAlerts = alerts.filter((alert) => alert.status === 'nueva');
   const recentAlerts = pendingAlerts.slice(0, 5);
 
@@ -320,7 +365,7 @@ export function LineDetail() {
                     key={alert.id}
                     alert={alert}
                     isHighlighted={alert.id === latestAlertId}
-                    onMarkAttended={markAsAttended}
+                    onMarkAttended={handleMarkAlertAttended}
                   />
                 ))}
               </div>
@@ -337,6 +382,11 @@ export function LineDetail() {
           </Panel>
         </div>
 
+        {/* Resumen compacto de métricas configuradas (siempre visible para usuario normal) */}
+        <div className="max-w-[1600px] mx-auto mt-5">
+          <LineMetricsSummary lineId={id} refreshTrigger={metricsRefreshTick} />
+        </div>
+
         {/* Calibración en vivo y resultados del modelo ONNX (solo visible en Modo Dev) */}
         {showDevTools && (
           <div className="max-w-[1600px] mx-auto mt-5 space-y-5">
@@ -350,22 +400,71 @@ export function LineDetail() {
 
         {/* Acceso discreto y aislado a Modo Dev solo en Botellas */}
         {isBottlesLine && (
-          <div className="max-w-[1600px] mx-auto mt-5 pt-3 border-t border-tria-border/60 flex justify-end">
-            <button
-              type="button"
-              onClick={() => setDevMode((prev) => !prev)}
-              title={devMode ? 'Ocultar Modo Dev' : 'Modo Dev'}
-              aria-label="Modo Dev"
-              aria-pressed={devMode}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
-                devMode
-                  ? 'bg-tria-dev/15 border-tria-dev/60 text-tria-dev font-semibold'
-                  : 'bg-tria-panel border-tria-border text-tria-muted hover:text-tria-text hover:border-tria-border-strong'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              <span>{devMode ? 'Dev activo' : 'Modo Dev'}</span>
-            </button>
+          <div className="max-w-[1600px] mx-auto mt-5 pt-3 border-t border-tria-border/60 flex flex-col items-end gap-2">
+            {devModeStatus.locked ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (devModeStatus.has_pin) {
+                      setShowUnlockPrompt((prev) => !prev);
+                      setUnlockError(null);
+                    } else {
+                      void handleUnlockDevMode();
+                    }
+                  }}
+                  disabled={unlocking}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-tria-border bg-tria-panel px-2.5 py-1.5 text-xs text-tria-muted hover:text-tria-text hover:border-tria-border-strong transition-colors"
+                >
+                  <Lock className="w-3.5 h-3.5 text-tria-alert" />
+                  <span>Modo Dev bloqueado</span>
+                </button>
+
+                {showUnlockPrompt && devModeStatus.has_pin && (
+                  <form
+                    onSubmit={(e) => void handleUnlockDevMode(e)}
+                    className="flex flex-wrap items-center gap-2 rounded-lg bg-tria-panel border border-tria-border p-2.5"
+                  >
+                    <input
+                      type="password"
+                      value={unlockPin}
+                      onChange={(e) => setUnlockPin(e.target.value)}
+                      placeholder="PIN de desbloqueo"
+                      aria-label="PIN de Modo Dev"
+                      className="rounded-md bg-tria-bg border border-tria-border-strong px-2.5 py-1 text-xs text-tria-text focus:outline-none focus:border-tria-logo-blue"
+                    />
+                    <button
+                      type="submit"
+                      disabled={unlocking || !unlockPin.trim()}
+                      className="rounded-md bg-tria-action/15 hover:bg-tria-action border border-tria-logo-blue/70 px-3 py-1 text-xs font-semibold text-tria-logo-blue hover:text-white disabled:opacity-50 transition-colors"
+                    >
+                      Desbloquear
+                    </button>
+                    {unlockError && (
+                      <span role="alert" className="text-xs text-[#FF7B72] w-full">
+                        {unlockError}
+                      </span>
+                    )}
+                  </form>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDevMode((prev) => !prev)}
+                title={devMode ? 'Ocultar Modo Dev' : 'Modo Dev'}
+                aria-label="Modo Dev"
+                aria-pressed={devMode}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                  devMode
+                    ? 'bg-tria-dev/15 border-tria-dev/60 text-tria-dev font-semibold'
+                    : 'bg-tria-panel border-tria-border text-tria-muted hover:text-tria-text hover:border-tria-border-strong'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                <span>{devMode ? 'Dev activo' : 'Modo Dev'}</span>
+              </button>
+            )}
           </div>
         )}
       </main>

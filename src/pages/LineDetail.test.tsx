@@ -1,14 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_USER } from '../mocks/data';
+import { configService, metricsService, systemService } from '../services';
 import { useAlertsStore } from '../store/useAlertsStore';
 import { useAuthStore } from '../store/useAuthStore';
+import type { BottleDetectionEvent } from '../types';
 import { LineDetail } from './LineDetail';
 
 describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     useAuthStore.setState({ user: MOCK_USER, initialized: true });
     useAlertsStore.setState({
       alerts: [
@@ -107,5 +110,107 @@ describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
 
     await screen.findByRole('button', { name: /deshabilitado \/ apagado/i });
     expect(screen.queryByRole('button', { name: /modo dev/i })).not.toBeInTheDocument();
+  });
+
+  it('muestra métricas configuradas en la vista normal sin activar Modo Dev y las actualiza en vivo', async () => {
+    let bottleListener: ((bottle: BottleDetectionEvent) => void) | null = null;
+    const origGetConfig = configService.getConfig.bind(configService);
+    vi.spyOn(configService, 'getConfig').mockImplementation(async (lineId) => {
+      const base = await origGetConfig(lineId);
+      if (!base) return null;
+      return {
+        ...base,
+        enabledMetrics: {
+          oee: false,
+          quality: true,
+          waste: true,
+          capacity: false,
+          stops: false,
+          times: false,
+        },
+      };
+    });
+
+    vi.spyOn(systemService, 'subscribeBottleDetections').mockImplementation(
+      (_lineId, cb) => {
+        bottleListener = cb;
+        return () => {
+          bottleListener = null;
+        };
+      }
+    );
+
+    const getMetricsSpy = vi.spyOn(metricsService, 'getMetrics');
+
+    render(
+      <MemoryRouter initialEntries={['/lineas/1']}>
+        <Routes>
+          <Route path="/lineas/:id" element={<LineDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /métricas en vivo/i })
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText('Calidad')).toBeInTheDocument();
+    expect(screen.getByLabelText('Desperdicio')).toBeInTheDocument();
+    expect(screen.queryByLabelText('OEE')).not.toBeInTheDocument();
+    expect(screen.queryByText(/dataset & fotos/i)).not.toBeInTheDocument();
+
+    const initialCalls = getMetricsSpy.mock.calls.length;
+
+    act(() => {
+      bottleListener?.({
+        id: 'bot-live-1',
+        lineId: '1',
+        timestamp: new Date().toISOString(),
+        status: 'correcta',
+        defectType: null,
+        score: 0.12,
+      });
+    });
+
+    await waitFor(() => {
+      expect(getMetricsSpy.mock.calls.length).toBeGreaterThan(initialCalls);
+    });
+  });
+
+  it('oculta Modo Dev cuando está bloqueado y permite desbloquearlo con PIN', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(systemService, 'getDevModeStatus').mockResolvedValue({
+      locked: true,
+      has_pin: true,
+    });
+    const unlockSpy = vi.spyOn(systemService, 'updateDevModeLock').mockResolvedValue({
+      locked: false,
+      has_pin: true,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/lineas/1']}>
+        <Routes>
+          <Route path="/lineas/:id" element={<LineDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const lockedBtn = await screen.findByRole('button', {
+      name: /modo dev bloqueado/i,
+    });
+    expect(
+      screen.queryByRole('button', { name: /^modo dev$/i })
+    ).not.toBeInTheDocument();
+
+    await user.click(lockedBtn);
+    await user.type(screen.getByLabelText(/pin de modo dev/i), '4321');
+    await user.click(screen.getByRole('button', { name: /^desbloquear$/i }));
+
+    await waitFor(() => {
+      expect(unlockSpy).toHaveBeenCalledWith({ locked: false, pin: '4321' });
+    });
+    expect(
+      await screen.findByRole('button', { name: /^modo dev$/i })
+    ).toBeInTheDocument();
   });
 });
