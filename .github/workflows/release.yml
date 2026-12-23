@@ -75,7 +75,7 @@ jobs:
           prerelease: false
 
       - name: Subir instaladores como artefactos
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: tria-windows-installer
           path: |
