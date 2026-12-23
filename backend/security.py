@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import bcrypt
 from fastapi import Depends, HTTPException, Query, Request, status
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
@@ -103,11 +104,27 @@ def require_mode_access(
     return user
 
 
+def hash_dev_pin(pin: str) -> str:
+    return bcrypt.hashpw(pin.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_dev_pin(pin: str, pin_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(pin.encode("utf-8"), pin_hash.encode("utf-8"))
+    except ValueError:
+        return False
+
+
 def require_dev_access(
     user: UserModel | None = Depends(require_mode_access),
 ) -> UserModel | None:
-    """En modo `web` restringe endpoints de entrenamiento/dev al rol `admin`."""
+    """Restringe endpoints de dev cuando Modo Dev está bloqueado o en modo `web` si no es `admin`."""
     cfg = get_settings()
+    if cfg.app.dev_mode_locked:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Modo Dev está bloqueado. Desbloquéalo desde Configuración para continuar.",
+        )
     if cfg.app.mode == "web":
         if user is None or user.role != "admin":
             raise HTTPException(

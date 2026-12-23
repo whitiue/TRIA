@@ -136,3 +136,38 @@ class DetectorThresholdOut(BaseModel):
     suggested_threshold: float | None = None
     detector_type: str
     active_profile: str
+
+
+class DevModeStatusOut(BaseModel):
+    locked: bool
+    has_pin: bool
+
+
+class DevModeLockUpdate(BaseModel):
+    locked: bool
+    pin: str | None = None
+    new_pin: str | None = None
+    clear_pin: bool = False
+
+
+class DetectorStorageOut(BaseModel):
+    data_dir: str
+    models_dir: str
+    active_profile: str
+    detector_type: Literal["mock", "onnx"]
+    active_detector_type: Literal["mock", "onnx"]
+    fallback_active: bool = False
+    warning: str | None = None
+    onnx_model_exists: bool
+    classifier_model_exists: bool
+    meta_exists: bool
+    threshold: float
+
+
+class DetectorReloadOut(DetectorStorageOut):
+    ok: bool = True
+
+
+class DetectorImportOut(DetectorReloadOut):
+    imported_files: list[str]
+    profile: str

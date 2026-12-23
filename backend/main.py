@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import shutil
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -11,7 +13,7 @@ from typing import Iterator
 
 import cv2
 import numpy as np
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -41,7 +43,11 @@ from backend.camera.stream import check_camera_health
 from backend.config import (
     PresenceDetectorConfig,
     RoiConfig,
+    ensure_runtime_config,
+    get_data_dir,
     get_settings,
+    is_frozen,
+    resolve_detector_paths,
     resolve_project_path,
     save_config,
 )
@@ -50,8 +56,21 @@ from backend.db.models import LineModel, UserModel
 from backend.db.repository import get_accessible_line_or_404, record_detected_bottle
 from backend.db.storage import cleanup_old_snapshots
 from backend.detector.model import DetectionResult
-from backend.schemas.schemas import DetectorThresholdOut, DetectorThresholdUpdate
-from backend.security import require_dev_access, require_mode_access
+from backend.schemas.schemas import (
+    DetectorImportOut,
+    DetectorReloadOut,
+    DetectorStorageOut,
+    DetectorThresholdOut,
+    DetectorThresholdUpdate,
+    DevModeLockUpdate,
+    DevModeStatusOut,
+)
+from backend.security import (
+    hash_dev_pin,
+    require_dev_access,
+    require_mode_access,
+    verify_dev_pin,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -141,6 +160,8 @@ def _render_status_placeholder(status_text: str, detail: str = "") -> bytes:
 
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI):
+    if is_frozen() or os.getenv("TRIA_DATA_DIR", "").strip():
+        ensure_runtime_config()
     current_settings = get_settings()
     pipeline.config = current_settings
     pipeline.reload_detector()
@@ -400,13 +421,25 @@ def dataset_reset(
     return pipeline.dataset.reset_dataset(split=split)
 
 
+ALLOWED_MODEL_FILES = frozenset(
+    {"patchcore.onnx", "defect_classifier.onnx", "model_meta.json"}
+)
+
+
+def _assert_admin_in_web_mode(user: UserModel | None) -> None:
+    if pipeline.config.app.mode == "web":
+        if user is None or user.role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el rol admin puede realizar esta acción en modo web.",
+            )
+
+
 def _resolve_detector_artifacts(
     det_cfg,
-) -> tuple[Path, Path, Path, str, dict | None]:
-    onnx_raw, clf_raw, meta_raw = det_cfg.resolve_profile_paths()
-    onnx_path = resolve_project_path(onnx_raw)
-    clf_path = resolve_project_path(clf_raw)
-    meta_path = resolve_project_path(meta_raw)
+) -> tuple[Path, Path, Path, Path, str, dict | None]:
+    _onnx_raw, _clf_raw, meta_raw = det_cfg.resolve_profile_paths()
+    onnx_path, clf_path, meta_path, models_dir = resolve_detector_paths(det_cfg)
 
     meta_payload: dict | None = None
     if meta_path.is_file():
@@ -417,7 +450,178 @@ def _resolve_detector_artifacts(
                 meta_payload = loaded
         except Exception as exc:  # noqa: BLE001
             logger.warning("Error leyendo %s: %s", meta_path, exc)
-    return onnx_path, clf_path, meta_path, str(meta_raw), meta_payload
+    return onnx_path, clf_path, meta_path, models_dir, str(meta_raw), meta_payload
+
+
+def _build_detector_storage_status() -> DetectorStorageOut:
+    det_cfg = pipeline.config.detector
+    onnx_path, clf_path, meta_path, models_dir, _meta_raw, _meta_payload = (
+        _resolve_detector_artifacts(det_cfg)
+    )
+    active_threshold = getattr(pipeline.detector, "threshold", det_cfg.threshold)
+    active_type = (
+        "onnx"
+        if getattr(pipeline, "active_detector_type", det_cfg.type) == "onnx"
+        else "mock"
+    )
+    return DetectorStorageOut(
+        data_dir=str(get_data_dir()),
+        models_dir=str(models_dir),
+        active_profile=det_cfg.active_profile,
+        detector_type=det_cfg.type,
+        active_detector_type=active_type,
+        fallback_active=bool(getattr(pipeline, "detector_fallback_active", False)),
+        warning=getattr(pipeline, "detector_warning", None),
+        onnx_model_exists=onnx_path.is_file(),
+        classifier_model_exists=clf_path.is_file(),
+        meta_exists=meta_path.is_file(),
+        threshold=float(active_threshold),
+    )
+
+
+@app.get("/dev-mode/status", response_model=DevModeStatusOut)
+def get_dev_mode_status(
+    _user: UserModel | None = Depends(require_mode_access),
+) -> DevModeStatusOut:
+    app_cfg = get_settings().app
+    return DevModeStatusOut(
+        locked=bool(app_cfg.dev_mode_locked),
+        has_pin=bool(app_cfg.dev_mode_pin_hash),
+    )
+
+
+@app.put("/dev-mode/lock", response_model=DevModeStatusOut)
+def update_dev_mode_lock(
+    body: DevModeLockUpdate,
+    user: UserModel | None = Depends(require_mode_access),
+) -> DevModeStatusOut:
+    _assert_admin_in_web_mode(user)
+    app_cfg = pipeline.config.app
+    has_pin = bool(app_cfg.dev_mode_pin_hash)
+    changing_pin = body.new_pin is not None or body.clear_pin
+    unlocking = bool(app_cfg.dev_mode_locked) and not body.locked
+
+    if has_pin and (unlocking or changing_pin):
+        if not body.pin or not verify_dev_pin(body.pin, app_cfg.dev_mode_pin_hash or ""):
+            raise HTTPException(
+                status_code=403,
+                detail="PIN de Modo Dev incorrecto.",
+            )
+
+    if body.clear_pin:
+        app_cfg.dev_mode_pin_hash = None
+    elif body.new_pin is not None:
+        cleaned_pin = body.new_pin.strip()
+        if len(cleaned_pin) < 4 or len(cleaned_pin) > 16:
+            raise HTTPException(
+                status_code=422,
+                detail="El PIN debe tener entre 4 y 16 caracteres.",
+            )
+        app_cfg.dev_mode_pin_hash = hash_dev_pin(cleaned_pin)
+
+    app_cfg.dev_mode_locked = bool(body.locked)
+    save_config(pipeline.config)
+    return DevModeStatusOut(
+        locked=bool(app_cfg.dev_mode_locked),
+        has_pin=bool(app_cfg.dev_mode_pin_hash),
+    )
+
+
+@app.get("/detector/storage", response_model=DetectorStorageOut)
+def get_detector_storage(
+    _user: UserModel | None = Depends(require_mode_access),
+) -> DetectorStorageOut:
+    return _build_detector_storage_status()
+
+
+@app.post("/detector/reload", response_model=DetectorReloadOut)
+def reload_detector_endpoint(
+    user: UserModel | None = Depends(require_mode_access),
+) -> DetectorReloadOut:
+    _assert_admin_in_web_mode(user)
+    pipeline.reload_detector()
+    status = _build_detector_storage_status()
+    return DetectorReloadOut(ok=True, **status.model_dump())
+
+
+@app.post("/detector/import-folder", response_model=DetectorImportOut)
+def import_detector_folder(
+    files: list[UploadFile] = File(...),
+    profile: str = Form(default=""),
+    user: UserModel | None = Depends(require_mode_access),
+) -> DetectorImportOut:
+    _assert_admin_in_web_mode(user)
+    det_cfg = pipeline.config.detector
+    target_profile = (profile or det_cfg.active_profile or "default").strip()
+    if (
+        not target_profile
+        or Path(target_profile).name != target_profile
+        or ".." in target_profile
+        or "/" in target_profile
+        or "\\" in target_profile
+    ):
+        raise HTTPException(status_code=400, detail="Nombre de perfil inválido.")
+
+    if target_profile == "default":
+        target_dir = resolve_project_path(det_cfg.onnx_model_path).parent
+    else:
+        target_dir = resolve_project_path(det_cfg.profiles_dir) / target_profile
+
+    selected: list[tuple[str, UploadFile]] = []
+    for upload in files:
+        raw_name = (upload.filename or "").replace("\\", "/")
+        base_name = Path(raw_name).name.lower()
+        if base_name in ALLOWED_MODEL_FILES:
+            selected.append((base_name, upload))
+
+    if not selected:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No se encontraron archivos válidos de modelo "
+                "(patchcore.onnx, defect_classifier.onnx o model_meta.json)."
+            ),
+        )
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    imported: list[str] = []
+    for filename, upload in selected:
+        dest = target_dir / filename
+        tmp_dest = target_dir / f".{filename}.tmp"
+        try:
+            upload.file.seek(0)
+            with tmp_dest.open("wb") as out_fh:
+                shutil.copyfileobj(upload.file, out_fh, length=1024 * 1024)
+            if filename == "model_meta.json":
+                try:
+                    with tmp_dest.open("r", encoding="utf-8") as check_fh:
+                        parsed = json.load(check_fh)
+                    if not isinstance(parsed, dict):
+                        raise ValueError("El archivo JSON debe ser un objeto.")
+                except Exception as exc:
+                    tmp_dest.unlink(missing_ok=True)
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"model_meta.json inválido: {exc}",
+                    ) from exc
+            os.replace(tmp_dest, dest)
+            imported.append(filename)
+        finally:
+            tmp_dest.unlink(missing_ok=True)
+
+    det_cfg.active_profile = target_profile
+    if "patchcore.onnx" in imported or (target_dir / "patchcore.onnx").is_file():
+        det_cfg.type = "onnx"
+    save_config(pipeline.config)
+    pipeline.reload_detector()
+
+    status = _build_detector_storage_status()
+    return DetectorImportOut(
+        ok=True,
+        imported_files=imported,
+        profile=target_profile,
+        **status.model_dump(),
+    )
 
 
 @app.get("/detector/meta")
@@ -425,8 +629,8 @@ def get_detector_meta(
     _user: UserModel | None = Depends(require_dev_access),
 ) -> dict:
     det_cfg = pipeline.config.detector
-    onnx_path, clf_path, _meta_path, meta_raw, meta_payload = _resolve_detector_artifacts(
-        det_cfg
+    onnx_path, clf_path, _meta_path, models_dir, meta_raw, meta_payload = (
+        _resolve_detector_artifacts(det_cfg)
     )
 
     active_threshold = getattr(pipeline.detector, "threshold", det_cfg.threshold)
@@ -439,6 +643,11 @@ def get_detector_meta(
     return {
         "available": meta_payload is not None,
         "detector_type": det_cfg.type,
+        "active_detector_type": getattr(pipeline, "active_detector_type", det_cfg.type),
+        "fallback_active": bool(getattr(pipeline, "detector_fallback_active", False)),
+        "warning": getattr(pipeline, "detector_warning", None),
+        "data_dir": str(get_data_dir()),
+        "models_dir": str(models_dir),
         "active_profile": det_cfg.active_profile,
         "threshold": float(active_threshold),
         "suggested_threshold": (
@@ -462,7 +671,7 @@ def update_detector_threshold(
     _user: UserModel | None = Depends(require_dev_access),
 ) -> DetectorThresholdOut:
     det_cfg = pipeline.config.detector
-    _onnx_path, _clf_path, meta_path, _meta_raw, meta_payload = (
+    _onnx_path, _clf_path, meta_path, _models_dir, _meta_raw, meta_payload = (
         _resolve_detector_artifacts(det_cfg)
     )
 
