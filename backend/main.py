@@ -50,6 +50,7 @@ from backend.db.models import LineModel, UserModel
 from backend.db.repository import get_accessible_line_or_404, record_detected_bottle
 from backend.db.storage import cleanup_old_snapshots
 from backend.detector.model import DetectionResult
+from backend.schemas.schemas import DetectorThresholdOut, DetectorThresholdUpdate
 from backend.security import require_dev_access, require_mode_access
 
 logging.basicConfig(
@@ -399,11 +400,9 @@ def dataset_reset(
     return pipeline.dataset.reset_dataset(split=split)
 
 
-@app.get("/detector/meta")
-def get_detector_meta(
-    _user: UserModel | None = Depends(require_dev_access),
-) -> dict:
-    det_cfg = pipeline.config.detector
+def _resolve_detector_artifacts(
+    det_cfg,
+) -> tuple[Path, Path, Path, str, dict | None]:
     onnx_raw, clf_raw, meta_raw = det_cfg.resolve_profile_paths()
     onnx_path = resolve_project_path(onnx_raw)
     clf_path = resolve_project_path(clf_raw)
@@ -418,20 +417,91 @@ def get_detector_meta(
                 meta_payload = loaded
         except Exception as exc:  # noqa: BLE001
             logger.warning("Error leyendo %s: %s", meta_path, exc)
+    return onnx_path, clf_path, meta_path, str(meta_raw), meta_payload
+
+
+@app.get("/detector/meta")
+def get_detector_meta(
+    _user: UserModel | None = Depends(require_dev_access),
+) -> dict:
+    det_cfg = pipeline.config.detector
+    onnx_path, clf_path, _meta_path, meta_raw, meta_payload = _resolve_detector_artifacts(
+        det_cfg
+    )
 
     active_threshold = getattr(pipeline.detector, "threshold", det_cfg.threshold)
+    suggested_raw = (
+        meta_payload.get("suggested_threshold") if meta_payload is not None else None
+    )
+    calibrated_raw = (
+        meta_payload.get("calibrated_threshold") if meta_payload is not None else None
+    )
     return {
         "available": meta_payload is not None,
         "detector_type": det_cfg.type,
         "active_profile": det_cfg.active_profile,
         "threshold": float(active_threshold),
+        "suggested_threshold": (
+            float(suggested_raw) if suggested_raw is not None else None
+        ),
+        "calibrated_threshold": (
+            float(calibrated_raw) if calibrated_raw is not None else None
+        ),
         "decision_strategy": det_cfg.decision_strategy,
         "onnx_model_exists": onnx_path.is_file(),
         "classifier_model_exists": clf_path.is_file(),
-        "meta_path": str(meta_raw),
+        "meta_path": meta_raw,
         "dataset_counts": pipeline.dataset.get_all_counts(),
         "meta": meta_payload,
     }
+
+
+@app.put("/detector/threshold", response_model=DetectorThresholdOut)
+def update_detector_threshold(
+    body: DetectorThresholdUpdate,
+    _user: UserModel | None = Depends(require_dev_access),
+) -> DetectorThresholdOut:
+    det_cfg = pipeline.config.detector
+    _onnx_path, _clf_path, meta_path, _meta_raw, meta_payload = (
+        _resolve_detector_artifacts(det_cfg)
+    )
+
+    suggested_raw = (
+        meta_payload.get("suggested_threshold") if meta_payload is not None else None
+    )
+    suggested_threshold = (
+        round(float(suggested_raw), 4) if suggested_raw is not None else None
+    )
+
+    if body.threshold is None:
+        calibrated_threshold: float | None = None
+        target_threshold = (
+            suggested_threshold if suggested_threshold is not None else 0.5
+        )
+    else:
+        target_threshold = round(float(body.threshold), 4)
+        calibrated_threshold = target_threshold
+
+    active_threshold = pipeline.update_detector_threshold(
+        target_threshold,
+        calibrated_threshold=calibrated_threshold,
+        sync_calibrated=True,
+    )
+    save_config(pipeline.config)
+
+    if meta_payload is not None:
+        meta_payload["calibrated_threshold"] = calibrated_threshold
+        with meta_path.open("w", encoding="utf-8") as fh:
+            json.dump(meta_payload, fh, ensure_ascii=False, indent=2)
+
+    return DetectorThresholdOut(
+        ok=True,
+        threshold=active_threshold,
+        calibrated_threshold=calibrated_threshold,
+        suggested_threshold=suggested_threshold,
+        detector_type=det_cfg.type,
+        active_profile=det_cfg.active_profile,
+    )
 
 
 @app.get("/snapshots/{filename}")

@@ -123,3 +123,16 @@ class StorageStatusOut(BaseModel):
     lowDiskSpace: bool
     retentionDays: int
     imagePolicy: str
+
+
+class DetectorThresholdUpdate(BaseModel):
+    threshold: float | None = Field(ge=0.0, le=1.0, allow_inf_nan=False)
+
+
+class DetectorThresholdOut(BaseModel):
+    ok: bool = True
+    threshold: float
+    calibrated_threshold: float | None = None
+    suggested_threshold: float | None = None
+    detector_type: str
+    active_profile: str

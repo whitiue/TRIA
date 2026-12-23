@@ -107,6 +107,27 @@ class VisionPipeline:
             self._last_label = None
             self._last_detection = None
 
+    def update_detector_threshold(
+        self,
+        threshold: float,
+        *,
+        calibrated_threshold: float | None = None,
+        sync_calibrated: bool = False,
+    ) -> float:
+        """Actualiza en caliente el umbral del detector sin reiniciar el pipeline."""
+        val = round(float(threshold), 4)
+        with self._lock:
+            self._config.detector.threshold = val
+            if hasattr(self.detector, "threshold"):
+                self.detector.threshold = val
+            if (
+                sync_calibrated
+                and hasattr(self.detector, "meta")
+                and isinstance(self.detector.meta, dict)
+            ):
+                self.detector.meta["calibrated_threshold"] = calibrated_threshold
+        return val
+
     def start(self) -> None:
         self.reader.start()
         if self._thread is not None and self._thread.is_alive():
