@@ -128,6 +128,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: node:24-bookworm
+    env:
+      HOME: /root
 
     steps:
       - name: Descargar repositorio
@@ -160,7 +162,6 @@ jobs:
           name: playwright-report-debian
           path: playwright-report
           retention-days: 7
-
   docker:
     name: Docker build, test y E2E (Linux)
     needs: [quality-and-tests, quality-debian]
