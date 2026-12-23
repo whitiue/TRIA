@@ -33,3 +33,10 @@ logs/
 .agent/
 .agents/
 .impeccable/
+
+# Tauri / PyInstaller build artifacts
+build/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
