@@ -27,7 +27,8 @@ python -m PyInstaller `
   --specpath $SpecPath `
   --distpath $DistPath `
   --workpath $WorkPath `
-  --add-data "backend\config.yaml;backend" `
+  --add-data "$Root\backend\config.yaml;backend" `
+  --paths "$Root" `
   --hidden-import "uvicorn.logging" `
   --hidden-import "uvicorn.loops.auto" `
   --hidden-import "uvicorn.protocols.http.auto" `
