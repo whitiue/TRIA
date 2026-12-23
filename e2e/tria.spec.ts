@@ -80,7 +80,7 @@ test.describe('TRIA flujos principales', () => {
 
     await page.getByRole('button', { name: 'Atendida' }).first().click();
 
-    await page.getByRole('link', { name: 'Indicadores' }).click();
+    await page.getByRole('link', { name: 'Indicadores', exact: true }).click();
     await expect(page).toHaveURL(/\/lineas\/1\/indicadores$/);
     await expect(reactionCard).toBeVisible();
 
