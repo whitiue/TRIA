@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import onnxruntime as ort
 
-from backend.config import DetectorConfig, resolve_project_path
+from backend.config import DetectorConfig, resolve_detector_paths, resolve_project_path
 from backend.detector.preprocess import (
     CATEGORY_DISPLAY_LABELS,
     normalize_anomaly_score,
@@ -352,8 +352,8 @@ def create_detector(config: DetectorConfig) -> Detector:
             defect_probability=config.mock_defect_probability,
         )
     if config.type == "onnx":
-        onnx_path, clf_path, meta_path = config.resolve_profile_paths()
-        meta = OnnxAnomalyDetector._load_meta(resolve_project_path(meta_path))  # noqa: SLF001
+        onnx_path, clf_path, meta_path, _models_dir = resolve_detector_paths(config)
+        meta = OnnxAnomalyDetector._load_meta(meta_path)  # noqa: SLF001
         if meta.get("calibrated_threshold") is not None:
             resolved_threshold = float(meta["calibrated_threshold"])
         elif abs(float(config.threshold) - 0.5) > 1e-6:
@@ -372,3 +372,37 @@ def create_detector(config: DetectorConfig) -> Detector:
             classifier_override_threshold=config.classifier_override_threshold,
         )
     raise ValueError(f"Tipo de detector no soportado: {config.type}")
+
+
+def create_detector_safe(
+    config: DetectorConfig,
+) -> tuple[Detector, str, bool, str | None]:
+    """Crea el detector y cae a modo seguro (sin falsas alarmas) si faltan modelos ONNX."""
+    if config.type != "onnx":
+        det = create_detector(config)
+        return det, "mock", False, None
+    try:
+        det = create_detector(config)
+        return det, "onnx", False, None
+    except FileNotFoundError:
+        onnx_path, _clf_path, _meta_path, models_dir = resolve_detector_paths(config)
+        warning = (
+            f"No se encontró el modelo en {onnx_path}. "
+            f"Copia o carga la carpeta models/ en {models_dir}."
+        )
+        logger.warning("%s Operando en modo seguro sin alertas falsas.", warning)
+        return (
+            MockDetector(threshold=config.threshold, defect_probability=0.0),
+            "mock",
+            True,
+            warning,
+        )
+    except Exception as exc:  # noqa: BLE001
+        warning = f"No se pudo cargar el detector ONNX: {exc}"
+        logger.error("%s Operando en modo seguro sin alertas falsas.", warning)
+        return (
+            MockDetector(threshold=config.threshold, defect_probability=0.0),
+            "mock",
+            True,
+            warning,
+        )

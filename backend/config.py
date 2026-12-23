@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import shutil
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -26,6 +28,8 @@ class AppConfig(BaseModel):
     jwt_expire_minutes_desktop: int = Field(default=43200, ge=60)
     default_admin_email: str = "admin@tria.mx"
     default_admin_name: str = "Admin TRIA"
+    dev_mode_locked: bool = False
+    dev_mode_pin_hash: str | None = None
 
 
 class SyncConfig(BaseModel):
@@ -176,18 +180,89 @@ def get_auth_secret() -> str:
     return _EPHEMERAL_FALLBACK_SECRET
 
 
+def is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def get_bundle_root() -> Path:
+    """Raíz de recursos empaquetados (PyInstaller `_MEIPASS` o raíz del repositorio)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass)
+    return PROJECT_ROOT
+
+
+def get_data_dir() -> Path:
+    """Directorio raíz editable para config.yaml, data/, dataset/ y models/."""
+    env_dir = os.getenv("TRIA_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    if is_frozen():
+        if os.name == "nt":
+            base = os.getenv("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+            return Path(base) / "TRIA"
+        return Path.home() / ".local" / "share" / "TRIA"
+    return PROJECT_ROOT
+
+
 def get_config_path() -> Path:
     env_path = os.getenv("TRIA_CONFIG_PATH", "").strip()
     if env_path:
         return Path(env_path)
+    if os.getenv("TRIA_DATA_DIR", "").strip() or is_frozen():
+        return get_data_dir() / "config.yaml"
     return DEFAULT_CONFIG_PATH
+
+
+def ensure_runtime_config(config_path: Path | None = None) -> Path:
+    """Asegura que exista `config.yaml` en el directorio editable al correr empaquetado."""
+    path = config_path or get_config_path()
+    if path.is_file():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    template = get_bundle_root() / "backend" / "config.yaml"
+    if template.is_file() and template.resolve() != path.resolve():
+        shutil.copy2(template, path)
+    else:
+        save_config(TriaConfig(), path)
+    return path
 
 
 def resolve_project_path(raw_path: str | Path) -> Path:
     path = Path(raw_path)
     if path.is_absolute():
         return path
-    return PROJECT_ROOT / path
+    return get_data_dir() / path
+
+
+def find_portable_models_dir() -> Path | None:
+    """Detecta una carpeta `models/` con `patchcore.onnx` colocada junto al ejecutable."""
+    if not is_frozen():
+        return None
+    candidate = Path(sys.executable).resolve().parent / "models"
+    if (candidate / "patchcore.onnx").is_file():
+        return candidate
+    return None
+
+
+def resolve_detector_paths(det_cfg: DetectorConfig) -> tuple[Path, Path, Path, Path]:
+    """Devuelve `(onnx_path, clf_path, meta_path, models_dir)` considerando fallback portable."""
+    onnx_raw, clf_raw, meta_raw = det_cfg.resolve_profile_paths()
+    onnx_path = resolve_project_path(onnx_raw)
+    clf_path = resolve_project_path(clf_raw)
+    meta_path = resolve_project_path(meta_raw)
+    models_dir = onnx_path.parent
+
+    profile = (det_cfg.active_profile or "default").strip()
+    if (not profile or profile == "default") and not onnx_path.is_file():
+        portable = find_portable_models_dir()
+        if portable is not None:
+            onnx_path = portable / "patchcore.onnx"
+            clf_path = portable / "defect_classifier.onnx"
+            meta_path = portable / "model_meta.json"
+            models_dir = portable
+
+    return onnx_path, clf_path, meta_path, models_dir
 
 
 def load_config(config_path: Path | None = None) -> TriaConfig:

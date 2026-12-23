@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from backend.config import TriaConfig, load_config, resolve_project_path
+from backend.config import TriaConfig, get_data_dir, load_config, resolve_project_path
 from backend.detector.model import Detector, OnnxAnomalyDetector
 from backend.detector.preprocess import (
     CATEGORY_DISPLAY_LABELS,
@@ -787,7 +787,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
 
     audit = collect_dataset_audit(base_dir, cfg.dataset.categories)
     print("\n=== AUDITORÍA DE DATASET (TRIA Etapa 3) ===")
-    print(f"Ruta base: {base_dir}")
+    print(f"Carpeta de datos: {get_data_dir()}")
+    print(f"Ruta base dataset: {base_dir}")
     for cat in audit["train_files"]:
         label = CATEGORY_DISPLAY_LABELS.get(cat, cat)
         print(

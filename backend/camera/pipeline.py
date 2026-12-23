@@ -12,7 +12,7 @@ from backend.camera.dataset import DatasetCaptureManager, DatasetCategory, Datas
 from backend.camera.presence import BottlePresenceDetector, PresenceResult, draw_presence_overlay
 from backend.camera.stream import CameraStreamReader
 from backend.config import TriaConfig
-from backend.detector.model import DetectionResult, Detector, create_detector
+from backend.detector.model import DetectionResult, Detector, create_detector_safe
 
 logger = logging.getLogger("tria.pipeline")
 
@@ -33,7 +33,12 @@ class VisionPipeline:
             config=config.presence_detector,
         )
         self.dataset = DatasetCaptureManager(config=config.dataset)
-        self.detector: Detector = create_detector(config.detector)
+        (
+            self.detector,
+            self.active_detector_type,
+            self.detector_fallback_active,
+            self.detector_warning,
+        ) = create_detector_safe(config.detector)
 
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -101,9 +106,14 @@ class VisionPipeline:
 
     def reload_detector(self) -> None:
         """Recarga la instancia del detector a partir de la configuración actual."""
-        new_detector = create_detector(self.config.detector)
+        new_detector, active_type, fallback_active, warning = create_detector_safe(
+            self.config.detector
+        )
         with self._lock:
             self.detector = new_detector
+            self.active_detector_type = active_type
+            self.detector_fallback_active = fallback_active
+            self.detector_warning = warning
             self._last_label = None
             self._last_detection = None
 
@@ -235,6 +245,9 @@ class VisionPipeline:
             "active_line_id": active_line_id,
             "inspection_enabled": inspection_enabled,
             "detector_type": self.config.detector.type,
+            "active_detector_type": self.active_detector_type,
+            "detector_fallback_active": self.detector_fallback_active,
+            "detector_warning": self.detector_warning,
             "last_label": last_label,
             "last_detection": last_detection.to_dict() if last_detection else None,
             "camera": cam,
