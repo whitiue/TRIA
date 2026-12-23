@@ -2,8 +2,10 @@ import type {
   Alert,
   AnalysisRange,
   AnalysisRangePreset,
+  BottleDetectionEvent,
   CameraMode,
   DetectorMetaResponse,
+  DetectorThresholdResponse,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -81,4 +83,9 @@ export interface SystemService {
   ): Promise<WifiConnectResult>;
   resetCameraWifi(host?: string): Promise<{ ok: boolean }>;
   getDetectorMeta(): Promise<DetectorMetaResponse | null>;
+  updateDetectorThreshold(threshold: number | null): Promise<DetectorThresholdResponse>;
+  subscribeBottleDetections(
+    lineId: string,
+    callback: (bottle: BottleDetectionEvent) => void
+  ): () => void;
 }

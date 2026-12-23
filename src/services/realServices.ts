@@ -4,8 +4,10 @@ import type {
   Alert,
   AnalysisRange,
   AnalysisRangePreset,
+  BottleDetectionEvent,
   BottleRecord,
   DetectorMetaResponse,
+  DetectorThresholdResponse,
   DiscoveredCamera,
   LineConfig,
   Metrics,
@@ -90,6 +92,55 @@ function normalizeAlertSnapshot(alert: Alert): Alert {
   return {
     ...alert,
     snapshotUrl: withTokenQuery(`${env.apiBaseUrl}${alert.snapshotUrl}`),
+  };
+}
+
+interface WsEnvelope {
+  type?: string;
+  lineId?: string;
+  data?: unknown;
+}
+
+function subscribeLineSocket(
+  lineId: string,
+  onMessage: (msg: WsEnvelope) => void
+): () => void {
+  let closed = false;
+  let socket: WebSocket | null = null;
+  let reconnectTimer: number | undefined;
+  let attempt = 0;
+
+  const connect = () => {
+    if (closed) return;
+    const baseWs = `${env.wsBaseUrl}/ws?line_id=${encodeURIComponent(lineId)}`;
+    const token = getAuthToken();
+    const wsUrl = token ? `${baseWs}&token=${encodeURIComponent(token)}` : baseWs;
+
+    socket = new WebSocket(wsUrl);
+    socket.onopen = () => {
+      attempt = 0;
+    };
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as WsEnvelope;
+        onMessage(msg);
+      } catch {
+        // Ignorar payloads malformados
+      }
+    };
+    socket.onclose = () => {
+      if (closed) return;
+      const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt++));
+      reconnectTimer = window.setTimeout(connect, delayMs);
+    };
+  };
+
+  connect();
+
+  return () => {
+    closed = true;
+    window.clearTimeout(reconnectTimer);
+    socket?.close();
   };
 }
 
@@ -217,48 +268,11 @@ export const realAlertsService: AlertsService = {
   },
 
   subscribe(lineId: string, callback: (alert: Alert) => void): () => void {
-    let closed = false;
-    let socket: WebSocket | null = null;
-    let reconnectTimer: number | undefined;
-    let attempt = 0;
-
-    const connect = () => {
-      if (closed) return;
-      const baseWs = `${env.wsBaseUrl}/ws?line_id=${encodeURIComponent(lineId)}`;
-      const token = getAuthToken();
-      const wsUrl = token ? `${baseWs}&token=${encodeURIComponent(token)}` : baseWs;
-
-      socket = new WebSocket(wsUrl);
-      socket.onopen = () => {
-        attempt = 0;
-      };
-      socket.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data) as {
-            type?: string;
-            data?: Alert;
-          };
-          if (msg.type === 'alert_created' && msg.data) {
-            callback(normalizeAlertSnapshot(msg.data));
-          }
-        } catch {
-          // Ignorar payloads malformados
-        }
-      };
-      socket.onclose = () => {
-        if (closed) return;
-        const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt++));
-        reconnectTimer = window.setTimeout(connect, delayMs);
-      };
-    };
-
-    connect();
-
-    return () => {
-      closed = true;
-      window.clearTimeout(reconnectTimer);
-      socket?.close();
-    };
+    return subscribeLineSocket(lineId, (msg) => {
+      if (msg.type === 'alert_created' && msg.data) {
+        callback(normalizeAlertSnapshot(msg.data as Alert));
+      }
+    });
   },
 };
 
@@ -403,5 +417,32 @@ export const realSystemService: SystemService = {
     } catch {
       return null;
     }
+  },
+
+  async updateDetectorThreshold(
+    threshold: number | null
+  ): Promise<DetectorThresholdResponse> {
+    return apiFetch<DetectorThresholdResponse>('/detector/threshold', {
+      method: 'PUT',
+      body: JSON.stringify({ threshold }),
+    });
+  },
+
+  subscribeBottleDetections(
+    lineId: string,
+    callback: (bottle: BottleDetectionEvent) => void
+  ): () => void {
+    return subscribeLineSocket(lineId, (msg) => {
+      if (msg.type !== 'bottle_detected' || !msg.data) return;
+      const raw = msg.data as Partial<BottleDetectionEvent>;
+      callback({
+        id: String(raw.id ?? ''),
+        lineId: String(raw.lineId ?? lineId),
+        timestamp: String(raw.timestamp ?? new Date().toISOString()),
+        status: raw.status === 'defectuosa' ? 'defectuosa' : 'correcta',
+        defectType: raw.defectType ?? null,
+        score: typeof raw.score === 'number' ? raw.score : 0,
+      });
+    });
   },
 };

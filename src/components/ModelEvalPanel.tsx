@@ -47,7 +47,11 @@ function formatTrainedAt(iso: string | undefined): string {
   });
 }
 
-export function ModelEvalPanel() {
+interface ModelEvalPanelProps {
+  refreshTrigger?: number;
+}
+
+export function ModelEvalPanel({ refreshTrigger = 0 }: ModelEvalPanelProps) {
   const [data, setData] = useState<DetectorMetaResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -63,7 +67,7 @@ export function ModelEvalPanel() {
 
   useEffect(() => {
     void loadMeta();
-  }, [loadMeta]);
+  }, [loadMeta, refreshTrigger]);
 
   const meta = data?.meta ?? null;
   const evalMetrics = meta?.eval_metrics;

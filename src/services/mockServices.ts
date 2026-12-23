@@ -16,6 +16,8 @@ import type {
   Alert,
   AnalysisRange,
   AnalysisRangePreset,
+  BottleDetectionEvent,
+  DetectorThresholdResponse,
   LineConfig,
   Metrics,
   ProductionLine,
@@ -54,6 +56,11 @@ let mockLinesStore: ProductionLine[] = MOCK_LINES.map((l) => ({
 let elapsedMockSeconds = INITIAL_OPERATION_SECONDS;
 let liveAlertCounter = 9000;
 const alertSubscribers = new Map<string, Set<(alert: Alert) => void>>();
+const bottleSubscribers = new Map<
+  string,
+  Set<(bottle: BottleDetectionEvent) => void>
+>();
+let mockCalibratedThreshold: number | null = null;
 
 function ensureAlertsLoaded(): Alert[] {
   if (!alertsInitialized) {
@@ -235,6 +242,15 @@ export const mockAlertsService: AlertsService = {
     };
 
     mockAlertsStore = [newAlert, ...ensureAlertsLoaded()];
+    const bottleEvent: BottleDetectionEvent = {
+      id: newAlert.bottleId,
+      lineId,
+      timestamp: detected.toISOString(),
+      status: 'defectuosa',
+      defectType,
+      score: 0.91,
+    };
+    bottleSubscribers.get(lineId)?.forEach((cb) => cb(bottleEvent));
     alertSubscribers.get(lineId)?.forEach((cb) => cb(newAlert));
     return newAlert;
   },
@@ -330,5 +346,31 @@ export const mockSystemService: SystemService = {
   },
   async getDetectorMeta() {
     return null;
+  },
+  async updateDetectorThreshold(
+    threshold: number | null
+  ): Promise<DetectorThresholdResponse> {
+    mockCalibratedThreshold =
+      threshold === null ? null : Math.round(threshold * 10000) / 10000;
+    const resolved = mockCalibratedThreshold ?? 0.5;
+    return {
+      ok: true,
+      threshold: resolved,
+      calibrated_threshold: mockCalibratedThreshold,
+      suggested_threshold: 0.5,
+      detector_type: 'mock',
+      active_profile: 'default',
+    };
+  },
+  subscribeBottleDetections(
+    lineId: string,
+    callback: (bottle: BottleDetectionEvent) => void
+  ): () => void {
+    const listeners = bottleSubscribers.get(lineId) ?? new Set();
+    listeners.add(callback);
+    bottleSubscribers.set(lineId, listeners);
+    return () => {
+      listeners.delete(callback);
+    };
   },
 };

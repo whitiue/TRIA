@@ -15,6 +15,7 @@ import alertaSound from '../assets/alerta.mp3';
 import { AlertItem } from '../components/AlertItem';
 import { DatasetCapturePanel } from '../components/DatasetCapturePanel';
 import { Header } from '../components/Header';
+import { LiveCalibrationPanel } from '../components/LiveCalibrationPanel';
 import { ModelEvalPanel } from '../components/ModelEvalPanel';
 import { Panel } from '../components/Panel';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -66,6 +67,7 @@ export function LineDetail() {
   const [togglingCamera, setTogglingCamera] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [devMode, setDevMode] = useState(false);
+  const [metaRefreshKey, setMetaRefreshKey] = useState(0);
   const [flashBorder, setFlashBorder] = useState(false);
   const [isSoundPlaying, setIsSoundPlaying] = useState(false);
 
@@ -335,10 +337,14 @@ export function LineDetail() {
           </Panel>
         </div>
 
-        {/* Resultados reales del modelo ONNX (solo visible en Modo Dev) */}
+        {/* Calibración en vivo y resultados del modelo ONNX (solo visible en Modo Dev) */}
         {showDevTools && (
-          <div className="max-w-[1600px] mx-auto mt-5">
-            <ModelEvalPanel />
+          <div className="max-w-[1600px] mx-auto mt-5 space-y-5">
+            <LiveCalibrationPanel
+              lineId={id}
+              onThresholdUpdated={() => setMetaRefreshKey((prev) => prev + 1)}
+            />
+            <ModelEvalPanel refreshTrigger={metaRefreshKey} />
           </div>
         )}
 

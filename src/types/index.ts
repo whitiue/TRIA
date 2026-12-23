@@ -6,6 +6,16 @@ export interface BottleRecord {
   timestamp: string;
   status: BottleStatus;
   defectType?: string;
+  score?: number;
+}
+
+export interface BottleDetectionEvent {
+  id: string;
+  lineId: string;
+  timestamp: string;
+  status: BottleStatus;
+  defectType?: string | null;
+  score: number;
 }
 
 export type AlertStatus = 'nueva' | 'atendida';
@@ -292,6 +302,8 @@ export interface DetectorMetaResponse {
   detector_type: 'mock' | 'onnx';
   active_profile: string;
   threshold: number;
+  suggested_threshold?: number | null;
+  calibrated_threshold?: number | null;
   decision_strategy: string;
   onnx_model_exists: boolean;
   classifier_model_exists: boolean;
@@ -301,4 +313,13 @@ export interface DetectorMetaResponse {
     eval: DatasetSplitCounts;
   };
   meta: ModelMetadataPayload | null;
+}
+
+export interface DetectorThresholdResponse {
+  ok: boolean;
+  threshold: number;
+  calibrated_threshold: number | null;
+  suggested_threshold: number | null;
+  detector_type: 'mock' | 'onnx';
+  active_profile: string;
 }
