@@ -78,6 +78,9 @@ describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
 
     expect(screen.queryByText(/dataset & fotos/i)).not.toBeInTheDocument();
     expect(
+      screen.queryByText(/calibración en vivo del umbral/i)
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByText(/resultados del modelo \(examen\)/i)
     ).not.toBeInTheDocument();
 
@@ -85,6 +88,7 @@ describe('LineDetail (alertas, software toggle y Modo Dev)', () => {
     await user.click(devBtn);
 
     expect(screen.getByText(/dataset & fotos/i)).toBeInTheDocument();
+    expect(screen.getByText(/calibración en vivo del umbral/i)).toBeInTheDocument();
     expect(screen.getByText(/resultados del modelo \(examen\)/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /entrenar/i })).toBeInTheDocument();
     const evalBtn = screen.getByRole('button', { name: /examen/i });
