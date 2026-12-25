@@ -63,7 +63,7 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Compilar instaladores Tauri (.exe NSIS y .msi)
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_USE_MOCKS: 'false'
